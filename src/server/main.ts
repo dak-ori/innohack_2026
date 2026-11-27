@@ -36,7 +36,7 @@ async function certificate(): Promise<LocalCertificate> {
     return await loadOrCreateCertificate({
       dir: resolve(root, DEFAULT_CERT_DIR),
       dnsNames: ['localhost'],
-      ips: ['127.0.0.1', '::1', ...lanAddresses()],
+      ips: ['127.0.0.1', ...lanAddresses()],
       now: new Date(),
     });
   } catch (error) {
@@ -66,7 +66,7 @@ if (config.lan || tls) {
   const urls = lanUrls(config.port, protocol);
   if (urls.length === 0) console.log('같은 네트워크에서 접속할 수 있는 IPv4 주소를 찾지 못했습니다.');
   for (const url of urls) console.log(`${tls ? 'HTTPS' : 'LAN'} ${url}`);
-  console.log(`이 PC에서: ${protocol}://localhost:${config.port}`);
+  console.log(`이 PC에서: ${protocol}://${tls ? '127.0.0.1' : 'localhost'}:${config.port}`);
 } else {
   console.log(`http://${config.host}:${config.port}`);
 }

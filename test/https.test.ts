@@ -175,6 +175,26 @@ test('the LAN HTTP server keeps a session cookie without Secure', async () => {
 });
 
 describe('local certificate files', () => {
+  for (const file of ['key.pem', 'cert.pem']) {
+    test(`${file} cannot be read: actionable error without changing existing material`, async () => {
+      const req = request(`unreadable-${file}`);
+      const good = await loadOrCreateCertificate(req);
+      const path = join(req.dir, file);
+      rmSync(path);
+      mkdirSync(path);
+      await assert.rejects(loadOrCreateCertificate(req), (error: unknown) => {
+        assert.ok(error instanceof CertificateError);
+        assert.ok(error.message.includes(path));
+        assert.match(error.message, /읽기 권한/);
+        assert.doesNotMatch(error.message, /BEGIN|PRIVATE/);
+        return true;
+      });
+      assert.ok(statSync(path).isDirectory());
+      const other = file === 'key.pem' ? 'cert.pem' : 'key.pem';
+      assert.equal(readFileSync(join(req.dir, other), 'utf8'), file === 'key.pem' ? good.cert : good.key);
+    });
+  }
+
   test('created once with local names, finite validity and an owner-only key, then reused', async () => {
     const req = request('reuse', ['127.0.0.1', '::1', '192.0.2.10']);
     const first = await loadOrCreateCertificate(req);

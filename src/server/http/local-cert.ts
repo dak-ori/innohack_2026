@@ -48,8 +48,15 @@ export async function loadOrCreateCertificate(request: CertificateRequest): Prom
     throw new CertificateError(`HTTPS 인증서 파일 중 ${hasKey ? 'cert.pem' : 'key.pem'}이 없습니다. ${fix}`);
   }
 
-  const keyPem = readFileSync(keyPath, 'utf8');
-  const certPem = readFileSync(certPath, 'utf8');
+  const readPem = (path: string): string => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      throw new CertificateError(`HTTPS 파일(${path})을 읽을 수 없습니다. 파일 형식과 읽기 권한을 확인하세요. ${fix}`);
+    }
+  };
+  const keyPem = readPem(keyPath);
+  const certPem = readPem(certPath);
   let cert: X509Certificate;
   let key: KeyObject;
   try {
