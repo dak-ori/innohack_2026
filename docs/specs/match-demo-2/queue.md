@@ -1,4 +1,4 @@
-- [ ] match-demo-2.t01-foundation [Foundation - app shell, demo accounts, seed data, control panel](docs/specs/match-demo-2/t01-foundation/spec.md)
+- [x] match-demo-2.t01-foundation [Foundation - app shell, demo accounts, seed data, control panel](docs/specs/match-demo-2/t01-foundation/spec.md)
 
 - [ ] match-demo-2.t02-tokens [Token wallet - ledger integrity, mock top-up and refund](docs/specs/match-demo-2/t02-tokens/spec.md)
 
