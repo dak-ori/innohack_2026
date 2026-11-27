@@ -1,4 +1,4 @@
-- [ ] match-demo-resume-20261127.t03-matching [Matching - condition input with consent, grouping engine, all-or-nothing escrow](docs/specs/match-demo-resume-20261127/t03-matching/spec.md)
+- [x] match-demo-resume-20261127.t03-matching [Matching - condition input with consent, grouping engine, all-or-nothing escrow](docs/specs/match-demo-resume-20261127/t03-matching/spec.md)
 
 - [ ] match-demo-resume-20261127.t04-chat [Chat - members-only real-time room, in-app notifications, AI manager](docs/specs/match-demo-resume-20261127/t04-chat/spec.md)
 
