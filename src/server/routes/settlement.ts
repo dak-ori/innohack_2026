@@ -1,0 +1,19 @@
+import { demoRoute,userRoute,ensureSelf } from '../http/router.ts';
+import { fileObjection,confirmObjection,ruleObjection,correctRuling,cancelMeeting,cancelParticipation,settlementView,processMeetingClock,makeDemoNoShow } from '../services/settlement.ts';
+import { reputation } from '../services/reputation.ts';
+
+export const settlementRoutes=[
+ userRoute('GET','/api/meetings/:id/settlement',c=>{processMeetingClock(c.app);return settlementView(c.app,c.params.id??'',c.session.userId);}),
+ userRoute('POST','/api/meetings/:id/objection',c=>fileObjection(c.app,c.params.id??'',c.session.userId,c.body)),
+ userRoute('POST','/api/meetings/:id/objections/:userId/confirm',c=>confirmObjection(c.app,c.params.id??'',c.session.userId,c.params.userId??'')),
+ userRoute('POST','/api/meetings/:id/cancel',c=>cancelParticipation(c.app,c.params.id??'',c.session.userId)),
+ userRoute('GET','/api/users/:userId/reputation',c=>{ensureSelf(c,c.params.userId??'');return reputation(c.app,c.session.userId);}),
+ demoRoute('GET','/api/demo/meetings/:id/settlement',c=>{
+  processMeetingClock(c.app);const member=c.app.db.prepare('SELECT user_id FROM attendance WHERE meeting_id=? LIMIT 1').get(c.params.id??'') as {user_id:string}|undefined;
+  return settlementView(c.app,c.params.id??'',member?.user_id??'');
+ }),
+ demoRoute('POST','/api/demo/meetings/:id/objections/:userId/rule',c=>ruleObjection(c.app,c.params.id??'',c.params.userId??'',c.body)),
+ demoRoute('POST','/api/demo/meetings/:id/corrections/:userId',c=>correctRuling(c.app,c.params.id??'',c.params.userId??'',c.body)),
+ demoRoute('POST','/api/demo/meetings/:id/cancel',c=>cancelMeeting(c.app,c.params.id??'',c.body)),
+ demoRoute('POST','/api/demo/meetings/:id/no-show',c=>makeDemoNoShow(c.app,c.params.id??'',c.body)),
+];

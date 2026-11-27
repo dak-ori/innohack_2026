@@ -24,6 +24,7 @@ import {
 import { notify } from './notifications.ts';
 import { listVenues, travelLookup } from './places.ts';
 import { ageOf } from './users.ts';
+import { effectiveManner } from './reputation.ts';
 
 export function engineContext(app: AppContext): EngineContext {
   const m = POLICY.matching;
@@ -39,9 +40,6 @@ export function engineContext(app: AppContext): EngineContext {
     limits: { sizeMin: m.limits.sizeMin, sizeMax: m.limits.sizeMax, travelMax: m.limits.travelMax },
   };
 }
-
-/** Effective manner rating. No ratings exist before the ratings feature, so every user has the new-user rating. */
-export const effectiveManner = (): number => POLICY.newUserMannerRating;
 
 export interface RequestRow {
   id: number;
@@ -70,7 +68,7 @@ export function toCandidate(app: AppContext, row: RequestRow): Candidate {
     age: ageOf(app, row.birth_year),
     gender: row.gender,
     skill: c.skill,
-    manner: effectiveManner(),
+    manner: effectiveManner(app, row.user_id),
     ageMin: c.ageMin,
     ageMax: c.ageMax,
     ageRequired: c.ageRequired,

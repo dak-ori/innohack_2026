@@ -32,6 +32,13 @@ test('schema is applied automatically when the database opens', () => {
     'attendance',
     'attendance_attempts',
     'online_intervals',
+    'objections',
+    'objection_confirmations',
+    'penalties',
+    'settlement_allocations',
+    'ruling_corrections',
+    'unavailable_venues',
+    'demo_locations',
   ]);
   db.close();
 });

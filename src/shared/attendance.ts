@@ -7,8 +7,8 @@ export interface AttendanceAttempt {
 }
 export interface MeetingAttendance {
   id: string; category: CategoryId; status: MeetingStatus; startsAt: string; endsAt: string; now: string;
-  venue: { name: string; district: DistrictId; lat: number; lng: number } | null;
+  venue: { name: string; address: string; district: DistrictId; lat: number; lng: number } | null;
   opensAt: string; closesAt: string; confirmationEndsAt: string;
   members: { userId: string; nickname: string; status: AttendanceStatus }[];
-  own: { status: AttendanceStatus; locationOk: boolean; codeOk: boolean; mock: boolean; returned: boolean; joined: boolean; minutes: number; requiredMinutes: number; attempts: AttendanceAttempt[] };
+  own: { status: AttendanceStatus; locationOk: boolean; codeOk: boolean; mock: boolean; returned: boolean; joined: boolean; minutes: number; requiredMinutes: number; attempts: AttendanceAttempt[]; demoLocation: {lat:number;lng:number}|null };
 }

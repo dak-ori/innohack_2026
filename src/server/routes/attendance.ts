@@ -1,6 +1,6 @@
 import { QRCodeWriter, BarcodeFormat } from '@zxing/library';
 import { demoRoute, ensureSelf, userRoute } from '../http/router.ts';
-import { getAttendance, offlineCheckin, onlinePresence, demoAttendance, meetingRow, checkinWindow } from '../services/attendance.ts';
+import { getAttendance, offlineCheckin, onlinePresence, demoAttendance, meetingRow, checkinWindow, confirmationEnd, setDemoLocation } from '../services/attendance.ts';
 import { setClock } from '../services/demo.ts';
 import { validationError } from '../http/errors.ts';
 
@@ -9,6 +9,11 @@ export const attendanceRoutes = [
   userRoute('POST','/api/meetings/:id/users/:userId/checkin',c=>{ ensureSelf(c,c.params.userId??''); return offlineCheckin(c.app,c.params.id??'',c.session.userId,c.body); }),
   userRoute('POST','/api/meetings/:id/users/:userId/presence',c=>{ ensureSelf(c,c.params.userId??''); return onlinePresence(c.app,c.params.id??'',c.session.userId,c.body); }),
   demoRoute('GET','/api/demo/meetings',c=>({ meetings:c.app.db.prepare("SELECT id,category,status,starts_at AS startsAt FROM meetings WHERE status <> 'escrow_failed' ORDER BY created_at DESC").all() })),
+  demoRoute('POST','/api/demo/meetings/:id/location',c=>{
+    const userId=(c.body as {userId?:unknown}|undefined)?.userId;
+    if(typeof userId!=='string')throw validationError({userId:'멤버를 선택해 주세요.'});
+    return setDemoLocation(c.app,c.params.id??'',userId,c.body);
+  }),
   demoRoute('GET','/api/demo/meetings/:id/attendance',c=>{
     const data=demoAttendance(c.app,c.params.id??'');
     const matrix=new QRCodeWriter().encode(data.code,BarcodeFormat.QR_CODE,240,240,new Map());
@@ -28,7 +33,7 @@ export const attendanceRoutes = [
   demoRoute('POST','/api/demo/meetings/:id/clock',c=>{
     const meeting=meetingRow(c.app,c.params.id??''); const target=(c.body as {target?:unknown}|undefined)?.target;
     const window=checkinWindow(meeting);
-    const time=target==='open'?window.open:target==='start'?Date.parse(meeting.starts_at):target==='close'?window.close+1:target==='end'?Date.parse(meeting.ends_at)+1:null;
+    const time=target==='open'?window.open:target==='start'?Date.parse(meeting.starts_at):target==='close'?window.close+1:target==='end'?Date.parse(meeting.ends_at)+1:target==='confirmation'?confirmationEnd(meeting)+1:null;
     if(time===null) throw validationError({target:'시간 바로가기를 선택해 주세요.'});
     return setClock(c.app,{at:new Date(time).toISOString()});
   }),

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIsolatedContext } from '../src/server/context.ts';
 import { snapshotData } from '../src/server/db.ts';
-import { offlineCheckin, getAttendance, demoAttendance, onlinePresence, closeAttendance, meetingRow, checkinWindow, greatCircleMeters } from '../src/server/services/attendance.ts';
+import { offlineCheckin, getAttendance, demoAttendance, onlinePresence, closeAttendance, meetingRow, checkinWindow, greatCircleMeters,setDemoLocation } from '../src/server/services/attendance.ts';
 import { getBalances, verifyLedger } from '../src/server/services/ledger.ts';
 import { setClock } from '../src/server/services/demo.ts';
 import { formGroup } from './chat-helpers.ts';
@@ -61,3 +61,14 @@ test('attendance HTTP ownership, coordinate privacy, random code secrecy and dem
 });
 
 test('great circle distance respects 200m boundary',()=>{const origin={lat:0,lng:0};assert.ok(greatCircleMeters(origin,{lat:199/6371000*180/Math.PI,lng:0})<200);assert.ok(greatCircleMeters(origin,{lat:201/6371000*180/Math.PI,lng:0})>200);});
+
+test('stored operator demo location is private, is used only by an explicit check and stays labeled mock',async()=>{
+ const app=createIsolatedContext();try{const {users,meetingId:id}=await formGroup(app,'futsal',['A','B','C','D']);const venue=demoAttendance(app,id).venue!;
+ setDemoLocation(app,id,users[0]!.id,{lat:venue.lat,lng:venue.lng});assert.equal(getAttendance(app,id,users[0]!.id).own.locationOk,false);assert.equal(getAttendance(app,id,users[1]!.id).own.demoLocation,null);
+ app.clock.set(new Date(meetingRow(app,id).starts_at));const result=offlineCheckin(app,id,users[0]!.id,{factor:'location',source:'demo'});assert.equal(result.own.locationOk,true);assert.equal(result.own.mock,true);assert.match(result.venue!.address,/가상 주소/);
+ }finally{app.db.close();}
+});
+test('online leave at scheduled end records departure and clips time',async()=>{
+ const app=createIsolatedContext();try{const {users,meetingId:id}=await formGroup(app,'online-study',['A','B','C','D']);const meeting=meetingRow(app,id);app.clock.set(new Date(meeting.starts_at));onlinePresence(app,id,users[0]!.id,{action:'join'});app.clock.set(new Date(meeting.ends_at));const result=onlinePresence(app,id,users[0]!.id,{action:'leave'});assert.equal(result.own.joined,false);assert.equal(result.own.status,'verified');assert.equal(result.own.minutes,90);assert.equal(getAttendance(app,id,users[1]!.id).own.status,'unverified');
+ }finally{app.db.close();}
+});

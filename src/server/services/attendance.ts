@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AttendanceStatus, MeetingAttendance } from '../../shared/attendance.ts';
 import type { CategoryId, DistrictId, MeetingStatus } from '../../shared/domain.ts';
+import { districtLabel } from '../../shared/domain.ts';
 import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
 import { forbidden, notFound, validationError } from '../http/errors.ts';
@@ -28,7 +29,18 @@ export function attendanceRow(app: AppContext, meetingId: string, userId: string
   return row;
 }
 export function venueRow(app: AppContext, meeting: MeetingRow) {
-  return meeting.venue_id ? app.db.prepare('SELECT name,district,lat,lng FROM venues WHERE id = ?').get(meeting.venue_id) as { name: string; district: DistrictId; lat: number; lng: number } : null;
+  if(!meeting.venue_id)return null;
+  const row=app.db.prepare('SELECT rowid AS number,name,district,lat,lng FROM venues WHERE id = ?').get(meeting.venue_id) as {number:number;name:string;district:DistrictId;lat:number;lng:number};
+  // Seeded venues are fictional businesses; their addresses must be explicitly fictional too.
+  return {name:row.name,district:row.district,lat:row.lat,lng:row.lng,address:`${districtLabel(row.district)} 시연로 ${row.number} (가상 주소)`};
+}
+export function setDemoLocation(app:AppContext,meetingId:string,userId:string,input:unknown){
+  if(!app.demoMode)throw forbidden('데모 모드에서만 사용할 수 있습니다.');
+  attendanceRow(app,meetingId,userId);const body=input as {lat?:unknown;lng?:unknown}|undefined;
+  const lat=body?.lat,lng=body?.lng;
+  if(typeof lat!=='number'||typeof lng!=='number'||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)throw validationError({location:'올바른 위도와 경도를 입력해 주세요.'});
+  app.db.prepare('INSERT INTO demo_locations VALUES (?,?,?,?) ON CONFLICT(meeting_id,user_id) DO UPDATE SET lat=excluded.lat,lng=excluded.lng').run(meetingId,userId,lat,lng);
+  return {lat,lng};
 }
 export function checkinWindow(meeting: MeetingRow): { open: number; close: number } {
   const start = Date.parse(meeting.starts_at);
@@ -40,12 +52,12 @@ export function greatCircleMeters(a: { lat: number; lng: number }, b: { lat: num
   const h = Math.sin((b.lat-a.lat)*rad/2)**2 + Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lng-a.lng)*rad/2)**2;
   return 6_371_000 * 2 * Math.asin(Math.sqrt(Math.min(1,h)));
 }
-export function returnEscrow(app: AppContext, meeting: MeetingRow, userId: string): void {
+export function returnEscrow(app: AppContext, meeting: MeetingRow, userId: string, reason = '출석 확인'): void {
   const row = attendanceRow(app, meeting.id, userId);
   if (row.returned) return;
   release(app, { userId, meetingId: meeting.id, amount: meeting.escrow_amount, idempotencyKey: `attendance:${meeting.id}:${userId}:release` });
   app.db.prepare('UPDATE attendance SET returned = 1 WHERE meeting_id = ? AND user_id = ?').run(meeting.id,userId);
-  notify(app,userId,{ type:'escrow_returned',title:'예치금 반환',body:`출석 확인으로 ${meeting.escrow_amount}토큰을 반환했습니다.`,link:`/meetings/${meeting.id}` });
+  notify(app,userId,{ type:'escrow_returned',title:'예치금 반환',body:`${reason}으로 ${meeting.escrow_amount}토큰을 반환했습니다.`,link:`/meetings/${meeting.id}` });
 }
 export function verifyAttendance(app: AppContext, meeting: MeetingRow, userId: string): void {
   transaction(app.db, () => {
@@ -77,7 +89,8 @@ export function offlineCheckin(app: AppContext, meetingId: string, userId: strin
   transaction(app.db, () => {
     let passed: boolean;
     if (factor === 'location') {
-      const lat = body?.lat, lng = body?.lng;
+      const saved=source==='demo'&&body?.lat===undefined?app.db.prepare('SELECT lat,lng FROM demo_locations WHERE meeting_id=? AND user_id=?').get(meetingId,userId) as {lat:number;lng:number}|undefined:undefined;
+      const lat = saved?.lat??body?.lat, lng = saved?.lng??body?.lng;
       if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180) throw validationError({ location:'올바른 위도와 경도를 입력해 주세요.' });
       const distance = greatCircleMeters({lat,lng},venue);
       passed = distance <= POLICY.attendance.radiusMeters;
@@ -106,11 +119,12 @@ export function updateOnline(app: AppContext, meeting: MeetingRow, userId: strin
   if (row.status === 'pending' && onlineDuration(app,meeting,userId) >= (Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))*POLICY.attendance.onlineFraction) verifyAttendance(app,meeting,userId);
 }
 export function onlinePresence(app: AppContext, meetingId: string, userId: string, input: unknown): MeetingAttendance {
-  const meeting = active(app,meetingId,userId);
+  const meeting = meetingRow(app,meetingId);
+  attendanceRow(app,meetingId,userId);
   if (meeting.category !== 'online-study') throw validationError({ session:'온라인 모임에서만 입장할 수 있습니다.' });
   const action = (input as {action?:unknown} | undefined)?.action;
   if(action !== 'join' && action !== 'leave') throw validationError({action:'입장 또는 퇴장을 선택해 주세요.'});
-  if(app.clock.now().getTime() >= Date.parse(meeting.ends_at)) throw validationError({session:'세션이 종료되었습니다.'});
+  if(action==='join') {active(app,meetingId,userId);if(app.clock.now().getTime()>=Date.parse(meeting.ends_at))throw validationError({session:'세션이 종료되었습니다.'});}
   transaction(app.db,()=>{
     const now=app.clock.now().toISOString();
     if(action==='join') app.db.prepare('INSERT OR IGNORE INTO online_intervals(meeting_id,user_id,joined_at) VALUES (?,?,?)').run(meetingId,userId,now);
@@ -130,7 +144,7 @@ export function closeAttendance(app: AppContext): void {
         const members=app.db.prepare("SELECT user_id FROM attendance WHERE meeting_id = ? AND status = 'pending'").all(meeting.id) as {user_id:string}[];
         for(const member of members) updateOnline(app,meeting,member.user_id);
       }
-      if(app.clock.now().getTime() > (online?Date.parse(meeting.ends_at):checkinWindow(meeting).close)) app.db.prepare("UPDATE attendance SET status = 'unverified' WHERE meeting_id = ? AND status = 'pending'").run(meeting.id);
+      if(online?app.clock.now().getTime()>=Date.parse(meeting.ends_at):app.clock.now().getTime()>checkinWindow(meeting).close) app.db.prepare("UPDATE attendance SET status = 'unverified' WHERE meeting_id = ? AND status = 'pending'").run(meeting.id);
     }
   });
 }
@@ -142,7 +156,7 @@ export function getAttendance(app: AppContext, meetingId: string, userId: string
   const members=app.db.prepare('SELECT a.user_id AS userId,u.nickname,a.status FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.meeting_id=? ORDER BY a.rowid').all(meetingId) as unknown as MeetingAttendance['members'];
   const attempts=app.db.prepare('SELECT factor,result,source,lat,lng,distance,created_at AS createdAt FROM attendance_attempts WHERE meeting_id=? AND user_id=? ORDER BY id').all(meetingId,userId) as unknown as MeetingAttendance['own']['attempts'];
   return {id:meeting.id,category:meeting.category,status:meeting.status,startsAt:meeting.starts_at,endsAt:meeting.ends_at,now:app.clock.now().toISOString(),venue:venueRow(app,meeting),opensAt:new Date(window.open).toISOString(),closesAt:new Date(window.close).toISOString(),confirmationEndsAt:new Date(confirmationEnd(meeting)).toISOString(),members,
-    own:{status:own.status,locationOk:!!own.location_ok,codeOk:!!own.code_ok,mock:!!own.mock,returned:!!own.returned,joined:!!app.db.prepare('SELECT 1 FROM online_intervals WHERE meeting_id=? AND user_id=? AND left_at IS NULL').get(meetingId,userId),minutes:onlineDuration(app,meeting,userId)/60_000,requiredMinutes:(Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))/60_000*POLICY.attendance.onlineFraction,attempts}};
+    own:{status:own.status,locationOk:!!own.location_ok,codeOk:!!own.code_ok,mock:!!own.mock,returned:!!own.returned,joined:!!app.db.prepare('SELECT 1 FROM online_intervals WHERE meeting_id=? AND user_id=? AND left_at IS NULL').get(meetingId,userId),minutes:onlineDuration(app,meeting,userId)/60_000,requiredMinutes:(Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))/60_000*POLICY.attendance.onlineFraction,attempts,demoLocation:app.demoMode?(app.db.prepare('SELECT lat,lng FROM demo_locations WHERE meeting_id=? AND user_id=?').get(meetingId,userId) as {lat:number;lng:number}|undefined)??null:null}};
 }
 export function demoAttendance(app: AppContext,meetingId:string) {
   if(!app.demoMode) throw forbidden('데모 모드에서만 사용할 수 있습니다.');

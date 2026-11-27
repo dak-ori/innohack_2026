@@ -5,6 +5,7 @@ import type { UserProfile } from '../../shared/api.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { Button, Card, Field, Notice, PageHeader, SourceLabel } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
+import { ReputationCard } from './ReputationCard.tsx';
 
 interface FormState {
   nickname: string;
@@ -74,6 +75,7 @@ export function ProfileScreen() {
   return (
     <div className="screen narrow">
       <PageHeader title="프로필" description="매칭에 사용되는 기본 정보입니다." />
+      <ReputationCard userId={user.id}/>
       <Card>
         <form className="stack" onSubmit={(e) => void save(e)} noValidate>
           <Field label="닉네임" htmlFor="profile-nickname" error={fieldErrors.nickname}>

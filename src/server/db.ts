@@ -255,6 +255,37 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE UNIQUE INDEX online_open ON online_intervals(meeting_id,user_id) WHERE left_at IS NULL;
   `,
+  `
+  CREATE TABLE objections (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), user_id TEXT NOT NULL REFERENCES users(id),
+    body TEXT NOT NULL, created_at TEXT NOT NULL, ruling TEXT, note TEXT, ruled_at TEXT,
+    PRIMARY KEY(meeting_id,user_id)
+  );
+  CREATE TABLE objection_confirmations (
+    meeting_id TEXT NOT NULL, user_id TEXT NOT NULL, witness_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+    PRIMARY KEY(meeting_id,user_id,witness_id), FOREIGN KEY(meeting_id,user_id) REFERENCES objections(meeting_id,user_id)
+  );
+  CREATE TABLE penalties (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), user_id TEXT NOT NULL REFERENCES users(id), reason TEXT NOT NULL,
+    points REAL NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','reversed')), created_at TEXT NOT NULL, reversed_at TEXT,
+    PRIMARY KEY(meeting_id,user_id)
+  );
+  CREATE TABLE settlement_allocations (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), noshow_id TEXT NOT NULL REFERENCES users(id), entry_id INTEGER NOT NULL UNIQUE REFERENCES ledger_entries(id)
+  );
+  CREATE TABLE ruling_corrections (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), user_id TEXT NOT NULL REFERENCES users(id),
+    tokens_restored INTEGER NOT NULL, unreturned INTEGER NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY(meeting_id,user_id)
+  );
+  CREATE TABLE unavailable_venues (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), venue_id TEXT NOT NULL REFERENCES venues(id), PRIMARY KEY(meeting_id,venue_id)
+  );
+  `,
+  `CREATE TABLE demo_locations (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), user_id TEXT NOT NULL REFERENCES users(id),
+    lat REAL NOT NULL, lng REAL NOT NULL, PRIMARY KEY(meeting_id,user_id)
+  );`,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */
