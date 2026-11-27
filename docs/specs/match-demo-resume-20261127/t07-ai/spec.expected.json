@@ -1,0 +1,39 @@
+{
+  "verification_commands": [
+    {"argv": ["npm", "run", "typecheck"], "timeout_sec": 300, "contract_refs": ["R1", "R6"]},
+    {"argv": ["npm", "test"], "timeout_sec": 600, "contract_refs": ["R1", "R2", "R3", "R4", "R5", "R6"]},
+    {"argv": ["npm", "run", "build"], "timeout_sec": 600, "contract_refs": ["R1", "R6"]},
+    {
+      "argv": ["npm", "run", "scenario", "--", "ai-integration"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT ai_no_key=prepared",
+        "FACT ai_success=generated",
+        "FACT ai_timeout=prepared",
+        "FACT ai_error=prepared",
+        "FACT key_in_client_payload=false",
+        "FACT room_blocked_by_ai=false",
+        "FACT mention_reply=1",
+        "FACT ledger_consistent=true",
+        "SCENARIO ai-integration PASS"
+      ],
+      "contract_refs": ["R2", "R3", "R4", "R5"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "all"],
+      "timeout_sec": 300,
+      "stdout_contains": ["SCENARIO no-show PASS", "SCENARIO offline-normal PASS", "SCENARIOS ALL PASS"],
+      "contract_refs": ["R5"]
+    }
+  ],
+  "required_files": ["docs/live-check.md", ".env.example"],
+  "forbidden_files": [".env"],
+  "forbidden_patterns": [
+    {
+      "pattern": "(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_]{24,}",
+      "description": "No API key material may enter the repository.",
+      "severity": "disqualifier"
+    }
+  ],
+  "max_deps_added": 3
+}

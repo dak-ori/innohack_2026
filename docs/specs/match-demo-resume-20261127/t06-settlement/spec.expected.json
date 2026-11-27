@@ -1,0 +1,121 @@
+{
+  "verification_commands": [
+    {"argv": ["npm", "run", "typecheck"], "timeout_sec": 300, "contract_refs": ["R10"]},
+    {"argv": ["npm", "test"], "timeout_sec": 600, "contract_refs": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"]},
+    {"argv": ["npm", "run", "build"], "timeout_sec": 600, "contract_refs": ["R10"]},
+    {
+      "argv": ["npm", "run", "scenario", "--", "no-show"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT before_window_end=unverified",
+        "FACT attendance=verified,verified,verified,no_show",
+        "FACT balances=22,22,22,14",
+        "FACT unallocated=0",
+        "FACT manner=3.0,3.0,3.0,2.5",
+        "FACT meeting_status=settled",
+        "FACT resettle=noop",
+        "FACT ledger_consistent=true",
+        "SCENARIO no-show PASS"
+      ],
+      "contract_refs": ["R3", "R4", "R5", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "all-no-show"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT attendance=no_show,no_show,no_show,no_show",
+        "FACT balances=20,20,20,20",
+        "FACT unallocated=0",
+        "FACT manner=2.5,2.5,2.5,2.5",
+        "FACT meeting_status=settled",
+        "FACT ledger_consistent=true",
+        "SCENARIO all-no-show PASS"
+      ],
+      "contract_refs": ["R3", "R4", "R5", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "verification-reversal"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT after_settlement=22,22,22,14",
+        "FACT after_correction=20,20,20,20",
+        "FACT unallocated=0",
+        "FACT manner=3.0,3.0,3.0,3.0",
+        "FACT penalty_status=reversed",
+        "FACT attendance=verified,verified,verified,verified",
+        "FACT recorrect=noop",
+        "FACT ledger_consistent=true",
+        "SCENARIO verification-reversal PASS"
+      ],
+      "contract_refs": ["R4", "R5", "R6", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "meeting-cancelled"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT meeting_status=cancelled",
+        "FACT balances=20,20,20,20",
+        "FACT escrow=0,0,0,0",
+        "FACT penalties=0",
+        "FACT manner=3.0,3.0,3.0,3.0",
+        "FACT ledger_consistent=true",
+        "SCENARIO meeting-cancelled PASS"
+      ],
+      "contract_refs": ["R7", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "objection-approved"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT after_confirmation_only=objection_pending",
+        "FACT attendance=verified,verified,verified,verified",
+        "FACT balances=20,20,20,20",
+        "FACT penalties=0",
+        "FACT ledger_consistent=true",
+        "SCENARIO objection-approved PASS"
+      ],
+      "contract_refs": ["R1", "R2", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "uneven-split"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT balances=21,21,21,21,14",
+        "FACT unallocated=2",
+        "FACT meeting_status=settled",
+        "FACT ledger_consistent=true",
+        "SCENARIO uneven-split PASS"
+      ],
+      "contract_refs": ["R4", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "correction-after-spend"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT penalty_status=reversed",
+        "FACT tokens_restored=false",
+        "FACT unreturned=6",
+        "FACT manual_handling=required",
+        "FACT negative_balances=0",
+        "FACT ledger_consistent=true",
+        "SCENARIO correction-after-spend PASS"
+      ],
+      "contract_refs": ["R6", "R11"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "all"],
+      "timeout_sec": 300,
+      "stdout_contains": ["SCENARIOS ALL PASS"],
+      "contract_refs": ["R11"]
+    }
+  ],
+  "forbidden_files": [".env"],
+  "forbidden_patterns": [
+    {
+      "pattern": "(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_]{24,}",
+      "description": "No API key material may enter the repository.",
+      "severity": "disqualifier"
+    }
+  ],
+  "max_deps_added": 2
+}
