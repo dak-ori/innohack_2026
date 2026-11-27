@@ -9,7 +9,7 @@ import { CameraQrScanner, FAILURE_MESSAGES } from '../components/CameraQrScanner
 import { useSession } from '../session.tsx';
 import { MeetingSettlement } from './MeetingSettlement.tsx';
 import { MeetingRatings } from './MeetingRatings.tsx';
-import { recordDeviceStatus } from '../device-status.ts';
+import { recordDeviceStatus, cameraIdle } from '../device-status.ts';
 
 export function MeetingScreen() {
   const id = useParams().meetingId ?? '';
@@ -232,7 +232,10 @@ export function MeetingScreen() {
                     if (source === 'typed') recordDeviceStatus('camera', '직접 코드 입력 · 모의 출석 기록', '모의');
                   }}
                   onStatusChange={(status) => {
-                    if (status.status === 'idle') return;
+                    if (status.status === 'idle') {
+                      cameraIdle();
+                      return;
+                    }
                     recordDeviceStatus(
                       'camera',
                       status.status === 'detected'
@@ -244,6 +247,8 @@ export function MeetingScreen() {
                             : status.status === 'starting'
                               ? '카메라 시작 중'
                               : '대기',
+                      '실제',
+                      status.status === 'starting' || status.status === 'scanning',
                     );
                   }}
                 />

@@ -58,21 +58,18 @@ export function IntegrationStatus() {
           <p>{error}</p>
         </Notice>
       )}
-      {rows.length === 0 ? (
-        <p>불러오는 중…</p>
-      ) : (
-        <dl className="facts">
-          {[...rows, ...deviceRows].map((r) => (
-            <div key={r.name}>
-              <dt>
-                {r.name}{' '}
-                <SourceLabel tone={r.mode === '실제 연결' || r.mode === '실제' ? 'real' : 'mock'}>{r.mode}</SourceLabel>
-              </dt>
-              <dd>{r.detail}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {rows.length === 0 && !error && <p>서버 연동 상태 불러오는 중…</p>}
+      <dl className="facts">
+        {[...rows, ...deviceRows].map((r) => (
+          <div key={r.name}>
+            <dt>
+              {r.name}{' '}
+              <SourceLabel tone={r.mode === '실제 연결' || r.mode === '실제' ? 'real' : 'mock'}>{r.mode}</SourceLabel>
+            </dt>
+            <dd>{r.detail}</dd>
+          </div>
+        ))}
+      </dl>
     </Card>
   );
 }
