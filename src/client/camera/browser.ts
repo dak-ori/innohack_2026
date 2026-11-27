@@ -1,18 +1,21 @@
-// Browser implementation of QrScanEnvironment: getUserMedia + native BarcodeDetector.
+// Browser implementation: getUserMedia + native QR detection or a lazy, local JS decoder.
+import { loadQrDetector } from './decoder-choice.ts';
 import type { FrameDetector, QrScanEnvironment } from './qr-scanner.ts';
 
-// BarcodeDetector (Shape Detection API) is not in TypeScript's DOM lib; only what is used here.
-interface NativeBarcodeDetector {
-  detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>;
-}
-
-interface NativeBarcodeDetectorConstructor {
-  new (options: { formats: string[] }): NativeBarcodeDetector;
-  getSupportedFormats(): Promise<string[]>;
-}
-
-function isBarcodeDetectorConstructor(value: unknown): value is NativeBarcodeDetectorConstructor {
-  return typeof value === 'function' && 'getSupportedFormats' in value && typeof value.getSupportedFormats === 'function';
+async function canvasDetector(video: HTMLVideoElement): Promise<FrameDetector> {
+  const { decodeQrPixels, qrFrameSize } = await import('./pixel-decoder.ts');
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('CanvasUnavailable');
+  return {
+    async detect() {
+      const { width, height } = qrFrameSize(video.videoWidth, video.videoHeight);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      context.drawImage(video, 0, 0, width, height);
+      return decodeQrPixels(context.getImageData(0, 0, width, height));
+    },
+  };
 }
 
 export function createBrowserQrEnvironment(video: HTMLVideoElement): QrScanEnvironment<MediaStream> {
@@ -22,15 +25,7 @@ export function createBrowserQrEnvironment(video: HTMLVideoElement): QrScanEnvir
     isSecureContext: window.isSecureContext,
     requestCamera:
       typeof mediaDevices?.getUserMedia === 'function' ? (constraints) => mediaDevices.getUserMedia(constraints) : null,
-    async loadDetector(): Promise<FrameDetector | null> {
-      const Detector: unknown = Reflect.get(globalThis, 'BarcodeDetector');
-      if (!isBarcodeDetectorConstructor(Detector)) return null;
-      // Per the spec, an empty list means detection is unavailable on this platform.
-      const formats = await Detector.getSupportedFormats();
-      if (!formats.includes('qr_code')) return null;
-      const detector = new Detector({ formats: ['qr_code'] });
-      return { detect: () => detector.detect(video) };
-    },
+    loadDetector: () => loadQrDetector(video, Reflect.get(globalThis, 'BarcodeDetector'), () => canvasDetector(video)),
     async showPreview(stream) {
       video.muted = true;
       video.playsInline = true;
@@ -42,7 +37,7 @@ export function createBrowserQrEnvironment(video: HTMLVideoElement): QrScanEnvir
       video.srcObject = null;
     },
     // detect() rejects with InvalidStateError while readyState is HAVE_NOTHING or HAVE_METADATA.
-    isPreviewReady: () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0,
+    isPreviewReady: () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0,
     schedule(run, ms) {
       const id = window.setTimeout(run, ms);
       return () => window.clearTimeout(id);
