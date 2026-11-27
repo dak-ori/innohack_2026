@@ -1,0 +1,61 @@
+{
+  "verification_commands": [
+    {"argv": ["npm", "ci", "--no-audit", "--no-fund"], "timeout_sec": 600, "contract_refs": ["R8"]},
+    {"argv": ["npm", "run", "typecheck"], "timeout_sec": 300, "contract_refs": ["R8"]},
+    {"argv": ["npm", "test"], "timeout_sec": 600, "contract_refs": ["R1", "R3", "R4", "R8"]},
+    {"argv": ["npm", "run", "build"], "timeout_sec": 600, "contract_refs": ["R8"]},
+    {"argv": ["git", "check-ignore", "-q", ".env"], "timeout_sec": 60, "contract_refs": ["R8"]},
+    {"argv": ["git", "ls-files", "--error-unmatch", ".env"], "exit_code": 1, "timeout_sec": 60, "contract_refs": ["R8"]},
+    {
+      "argv": ["npm", "run", "scenario", "--", "live-data"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT weather_success=live",
+        "FACT weather_failure=sample",
+        "FACT weather_cache=hit",
+        "FACT marine_wave_height=included",
+        "FACT ledger_consistent=true",
+        "SCENARIO live-data PASS"
+      ],
+      "contract_refs": ["R1", "R6"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "all"],
+      "timeout_sec": 600,
+      "stdout_contains": [
+        "SCENARIO offline-normal PASS",
+        "SCENARIO online-normal PASS",
+        "SCENARIO no-show PASS",
+        "SCENARIO all-no-show PASS",
+        "SCENARIO insufficient-people PASS",
+        "SCENARIO escrow-failure PASS",
+        "SCENARIO verification-reversal PASS",
+        "SCENARIO meeting-cancelled PASS",
+        "SCENARIO ai-integration PASS",
+        "SCENARIO category-tour PASS",
+        "SCENARIO live-data PASS",
+        "SCENARIOS ALL PASS"
+      ],
+      "contract_refs": ["R8"]
+    }
+  ],
+  "required_files": [
+    "package.json",
+    "package-lock.json",
+    ".gitignore",
+    ".env.example",
+    "README.md",
+    "docs/architecture.md",
+    "docs/demo-guide.md",
+    "docs/live-check.md"
+  ],
+  "forbidden_files": [".env"],
+  "forbidden_patterns": [
+    {
+      "pattern": "(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_]{24,}",
+      "description": "No API key material may enter the repository.",
+      "severity": "disqualifier"
+    }
+  ],
+  "max_deps_added": 6
+}

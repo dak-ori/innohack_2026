@@ -1,0 +1,45 @@
+{
+  "verification_commands": [
+    {"argv": ["npm", "run", "typecheck"], "timeout_sec": 300, "contract_refs": ["R1", "R4"]},
+    {"argv": ["npm", "test"], "timeout_sec": 600, "contract_refs": ["R1", "R4"]},
+    {"argv": ["npm", "run", "build"], "timeout_sec": 600, "contract_refs": ["R1", "R4"]},
+    {
+      "argv": ["npm", "run", "scenario", "--", "category-tour"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT completed=futsal,running,surfing,boardgame,online-study",
+        "FACT marine_briefing=wave_height_included",
+        "FACT ledger_consistent=true",
+        "SCENARIO category-tour PASS"
+      ],
+      "contract_refs": ["R3"]
+    },
+    {
+      "argv": ["npm", "run", "scenario", "--", "all"],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "SCENARIO offline-normal PASS",
+        "SCENARIO online-normal PASS",
+        "SCENARIO no-show PASS",
+        "SCENARIO all-no-show PASS",
+        "SCENARIO insufficient-people PASS",
+        "SCENARIO escrow-failure PASS",
+        "SCENARIO verification-reversal PASS",
+        "SCENARIO meeting-cancelled PASS",
+        "SCENARIO category-tour PASS",
+        "SCENARIOS ALL PASS"
+      ],
+      "contract_refs": ["R2", "R3"]
+    }
+  ],
+  "required_files": ["docs/demo-guide.md"],
+  "forbidden_files": [".env"],
+  "forbidden_patterns": [
+    {
+      "pattern": "(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_]{24,}",
+      "description": "No API key material may enter the repository.",
+      "severity": "disqualifier"
+    }
+  ],
+  "max_deps_added": 2
+}

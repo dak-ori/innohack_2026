@@ -1,0 +1,110 @@
+{
+  "verification_commands": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeout_sec": 300,
+      "contract_refs": [
+        "R6"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "test"
+      ],
+      "timeout_sec": 600,
+      "contract_refs": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "timeout_sec": 600,
+      "contract_refs": [
+        "R6"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "scenario",
+        "--",
+        "rating-feedback"
+      ],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT first_pick=P",
+        "FACT second_pick=Q",
+        "FACT duplicate_rating=rejected",
+        "FACT noshow_rating=rejected",
+        "FACT ledger_consistent=true",
+        "SCENARIO rating-feedback PASS"
+      ],
+      "contract_refs": [
+        "R1",
+        "R3",
+        "R4",
+        "R7"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "scenario",
+        "--",
+        "no-show"
+      ],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "FACT manner=3.0,3.0,3.0,2.5",
+        "FACT balances=22,22,22,14",
+        "SCENARIO no-show PASS"
+      ],
+      "contract_refs": [
+        "R2",
+        "R7"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "scenario",
+        "--",
+        "all"
+      ],
+      "timeout_sec": 300,
+      "stdout_contains": [
+        "SCENARIOS ALL PASS"
+      ],
+      "contract_refs": [
+        "R7"
+      ]
+    }
+  ],
+  "forbidden_files": [
+    ".env"
+  ],
+  "forbidden_patterns": [
+    {
+      "pattern": "(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_]{24,}",
+      "description": "No API key material may enter the repository.",
+      "severity": "disqualifier"
+    }
+  ],
+  "max_deps_added": 2
+}
