@@ -15,6 +15,7 @@ export const POLICY = {
   newUserMannerRating: 3.0,
   attendance: { beforeMinutes: 30, afterMinutes: 15, radiusMeters: 200, onlineFraction: 0.5 },
   confirmationHours: 24,
+  ratingDays: 7,
 
   /** Members-only chat (FR-06, FR-07). */
   chat: {
@@ -34,7 +35,7 @@ export const POLICY = {
     /** Meeting duration per category; a common window must be at least this long. */
     meetingMinutes: { futsal: 120, running: 60, surfing: 120, boardgame: 120, 'online-study': 90 },
     /** Group score weights (normalized over the components that apply; `travel` only for offline groups). */
-    weights: { skill: 0.3, manner: 0.2, travel: 0.2, age: 0.1, time: 0.1, gender: 0.1 },
+    weights: { skill: 0.3, manner: 0.2, punctuality: 0.1, travel: 0.2, age: 0.1, time: 0.1, gender: 0.1 },
     /** Best compatible candidates considered per request, which bounds the group search. */
     candidateLimit: 12,
     /** Worst-case travel at which the travel score reaches 0. */
@@ -42,7 +43,16 @@ export const POLICY = {
     /** Years outside a member's preferred age range at which the age score reaches 0. */
     ageScoreYears: 10,
     /** Accepted ranges of the condition form. */
-    limits: { sizeMin: 2, sizeMax: 10, ageMin: 14, ageMax: 80, travelMax: 180, costMax: 200_000, windowsMax: 5, daysAhead: 30 },
+    limits: {
+      sizeMin: 2,
+      sizeMax: 10,
+      ageMin: 14,
+      ageMax: 80,
+      travelMax: 180,
+      costMax: 200_000,
+      windowsMax: 5,
+      daysAhead: 30,
+    },
     /** Condition form defaults; the seeded waiting pool is built from the same values. */
     defaults: {
       /** Days after today (Asia/Seoul) of the default availability window. */

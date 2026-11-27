@@ -41,6 +41,7 @@ test('schema is applied automatically when the database opens', () => {
     'demo_locations',
     'meeting_summaries',
     'meeting_weather',
+    'peer_ratings',
   ]);
   db.close();
 });
@@ -119,7 +120,13 @@ test('a nested transaction rolls back only its own writes; an outer failure roll
       }),
     );
   });
-  assert.deepEqual(db.prepare('SELECT key FROM app_state').all().map((r) => r.key), ['outer']);
+  assert.deepEqual(
+    db
+      .prepare('SELECT key FROM app_state')
+      .all()
+      .map((r) => r.key),
+    ['outer'],
+  );
 
   assert.throws(() =>
     transaction(db, () => {

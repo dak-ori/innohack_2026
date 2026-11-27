@@ -6,11 +6,13 @@ import { createQrScanner, type QrScanFailure, type QrScanner, type QrScanState }
 import { Button, Field, Notice } from './ui.tsx';
 import './CameraQrScanner.css';
 
-const FAILURE_MESSAGES: Record<QrScanFailure, string> = {
-  'insecure-context': '보안 연결(HTTPS)이 아닌 주소에서는 브라우저가 카메라를 허용하지 않습니다. HTTPS 주소로 접속해 주세요.',
+export const FAILURE_MESSAGES: Record<QrScanFailure, string> = {
+  'insecure-context':
+    '보안 연결(HTTPS)이 아닌 주소에서는 브라우저가 카메라를 허용하지 않습니다. HTTPS 주소로 접속해 주세요.',
   'camera-unsupported': '이 브라우저는 카메라 사용을 지원하지 않습니다.',
   'decoder-unsupported': '이 브라우저는 QR 코드 인식을 지원하지 않습니다.',
-  'permission-denied': '카메라 권한이 거부되었습니다. 브라우저 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.',
+  'permission-denied':
+    '카메라 권한이 거부되었습니다. 브라우저 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.',
   'no-camera': '사용할 수 있는 카메라를 찾지 못했습니다.',
   'camera-busy': '카메라를 켤 수 없습니다. 다른 앱이 카메라를 사용 중인지 확인해 주세요.',
   'camera-ended': '카메라 연결이 끊어졌습니다.',

@@ -240,6 +240,9 @@ export interface VenueView {
 }
 
 export interface MeetingMemberView {
+  punctuality?: number;
+  attended?: number;
+  noShow?: number;
   nickname: string;
   skill: number;
   manner: number;
@@ -262,7 +265,7 @@ export interface MatchReasons {
 }
 
 export interface MeetingView {
-  aiSummary?: {body:string;source:string;label:string;reason:string|null} | null;
+  aiSummary?: { body: string; source: string; label: string; reason: string | null } | null;
   id: string;
   status: MeetingStatus;
   category: CategoryId;
@@ -307,7 +310,15 @@ export interface MatchOptions {
   freeCancellationHours: number;
   noShowPenaltyPoints: number;
   meetingMinutes: Record<CategoryId, number>;
-  limits: { sizeMin: number; sizeMax: number; ageMin: number; ageMax: number; travelMax: number; costMax: number; windowsMax: number };
+  limits: {
+    sizeMin: number;
+    sizeMax: number;
+    ageMin: number;
+    ageMax: number;
+    travelMax: number;
+    costMax: number;
+    windowsMax: number;
+  };
   /** Today in Asia/Seoul by the demo clock ("YYYY-MM-DD"): the earliest selectable date. */
   today: string;
   /** Form defaults per category for the logged-in user. */
@@ -409,8 +420,7 @@ export interface NotificationsResponse {
 /** Frames the browser sends over the WebSocket at /api/ws. */
 export type ClientFrame =
   /** Join a room's live feed; the reply carries every message after `afterSeq` (missed while away). */
-  | { type: 'subscribe'; roomId: string; afterSeq: number }
-  | { type: 'unsubscribe'; roomId: string };
+  { type: 'subscribe'; roomId: string; afterSeq: number } | { type: 'unsubscribe'; roomId: string };
 
 /** Frames the server pushes over the WebSocket. */
 export type ServerFrame =

@@ -292,6 +292,15 @@ const MIGRATIONS: readonly string[] = [
   CREATE TABLE meeting_weather (
     meeting_id TEXT PRIMARY KEY REFERENCES meetings(id), briefing TEXT NOT NULL
   );`,
+  `CREATE TABLE peer_ratings (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id), rater_id TEXT NOT NULL REFERENCES users(id), target_id TEXT NOT NULL REFERENCES users(id),
+    manner INTEGER NOT NULL CHECK(manner BETWEEN 1 AND 5), punctuality INTEGER NOT NULL CHECK(punctuality BETWEEN 1 AND 5),
+    skill_fit INTEGER NOT NULL CHECK(skill_fit BETWEEN -1 AND 1), created_at TEXT NOT NULL,
+    PRIMARY KEY(meeting_id,rater_id,target_id), CHECK(rater_id<>target_id)
+  );
+  ALTER TABLE meeting_members ADD COLUMN effective_skill REAL;
+  UPDATE meeting_members SET effective_skill=skill;
+  `,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */

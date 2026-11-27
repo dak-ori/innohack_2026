@@ -21,7 +21,10 @@ const krw = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 function Members({ meeting }: { meeting: MeetingView }) {
   const teamed = meeting.members.some((m) => m.team !== null);
   const groups = teamed
-    ? ([1, 2] as const).map((team) => ({ title: team === 1 ? 'A팀' : 'B팀', members: meeting.members.filter((m) => m.team === team) }))
+    ? ([1, 2] as const).map((team) => ({
+        title: team === 1 ? 'A팀' : 'B팀',
+        members: meeting.members.filter((m) => m.team === team),
+      }))
     : [{ title: null, members: meeting.members }];
   return (
     <div className="team-grid">
@@ -42,6 +45,10 @@ function Members({ meeting }: { meeting: MeetingView }) {
                 <span className="member-facts">
                   <Chip>숙련도 {m.skill}</Chip>
                   <Chip>매너 {m.manner.toFixed(1)}</Chip>
+                  <Chip>시간 엄수 {(m.punctuality ?? 3).toFixed(1)}</Chip>
+                  <Chip>
+                    참석 {m.attended ?? 0} · 노쇼 {m.noShow ?? 0}
+                  </Chip>
                   <Chip>{m.ageBand}</Chip>
                 </span>
                 {m.travelMinutes !== null && (
@@ -86,8 +93,8 @@ function MeetingPanel({ meeting }: { meeting: MeetingView }) {
       </dl>
       <h4>멤버 {meeting.members.length}명</h4>
       <Members meeting={meeting} />
-      <h4>매칭 이유</h4>
-      <MatchSummary meetingId={meeting.id}/>
+      <h4>매칭 이유 · 최초 확정 기준</h4>
+      <MatchSummary meetingId={meeting.id} />
       <ul className="reason-list">
         {reasonLines(meeting.reasons).map((line) => (
           <li key={line.label}>
@@ -96,7 +103,14 @@ function MeetingPanel({ meeting }: { meeting: MeetingView }) {
         ))}
       </ul>
       <p className="muted small">조건과 점수로 계산한 결과입니다. (매칭 점수 {meeting.reasons.score.toFixed(2)})</p>
-      <div className="button-row"><Link className="btn btn-secondary" to={`/meetings/${meeting.id}`}>모임 · 출석</Link><Link className="btn btn-secondary" to={`/chat/${meeting.id}`}>채팅방</Link></div>
+      <div className="button-row">
+        <Link className="btn btn-secondary" to={`/meetings/${meeting.id}`}>
+          모임 · 출석
+        </Link>
+        <Link className="btn btn-secondary" to={`/chat/${meeting.id}`}>
+          채팅방
+        </Link>
+      </div>
     </div>
   );
 }
@@ -158,7 +172,15 @@ function SuggestionItem({
   );
 }
 
-function WaitingPanel({ request, options, actions }: { request: MatchRequestView; options: MatchOptions; actions: RequestActions }) {
+function WaitingPanel({
+  request,
+  options,
+  actions,
+}: {
+  request: MatchRequestView;
+  options: MatchOptions;
+  actions: RequestActions;
+}) {
   const waiting = request.waiting;
   if (!waiting) return null;
   if (waiting.reason === null) return <p className="muted">매칭을 계산하고 있습니다…</p>;
@@ -181,7 +203,9 @@ function WaitingPanel({ request, options, actions }: { request: MatchRequestView
           </ul>
         </>
       ) : (
-        <p className="muted small">지금 대기열로는 조건 하나만 바꿔서 모일 수 있는 방법이 없습니다. 새 참가자를 기다립니다.</p>
+        <p className="muted small">
+          지금 대기열로는 조건 하나만 바꿔서 모일 수 있는 방법이 없습니다. 새 참가자를 기다립니다.
+        </p>
       )}
     </div>
   );
@@ -211,7 +235,15 @@ function WithdrawButton({ request, actions }: { request: MatchRequestView; actio
   );
 }
 
-export function RequestCard({ request, options, actions }: { request: MatchRequestView; options: MatchOptions; actions: RequestActions }) {
+export function RequestCard({
+  request,
+  options,
+  actions,
+}: {
+  request: MatchRequestView;
+  options: MatchOptions;
+  actions: RequestActions;
+}) {
   const c = request.conditions;
   const failure = request.escrowFailure;
   return (
@@ -221,15 +253,18 @@ export function RequestCard({ request, options, actions }: { request: MatchReque
         <span className={`status-chip status-${request.status}`}>{requestStatusLabel(request.status)}</span>
       </div>
       <p className="muted small">
-        {c.windows.map((w) => formatSeoulRange(w.start, w.end)).join(', ')} · {c.sizeMin === c.sizeMax ? `${c.sizeMin}명` : `${c.sizeMin}~${c.sizeMax}명`}
-        {c.departure && ` · ${districtLabel(c.departure)} 출발 최대 ${c.maxTravelMinutes}분`} · 등록 {formatSeoulDateTime(request.createdAt)}
+        {c.windows.map((w) => formatSeoulRange(w.start, w.end)).join(', ')} ·{' '}
+        {c.sizeMin === c.sizeMax ? `${c.sizeMin}명` : `${c.sizeMin}~${c.sizeMax}명`}
+        {c.departure && ` · ${districtLabel(c.departure)} 출발 최대 ${c.maxTravelMinutes}분`} · 등록{' '}
+        {formatSeoulDateTime(request.createdAt)}
       </p>
 
       {failure &&
         (failure.mine ? (
           <Notice tone="error">
             <p>
-              예치금이 {failure.missing ?? options.escrowTokens}토큰 부족해 그룹이 확정되지 않았습니다. 다른 멤버의 토큰도 차감되지 않았습니다.
+              예치금이 {failure.missing ?? options.escrowTokens}토큰 부족해 그룹이 확정되지 않았습니다. 다른 멤버의
+              토큰도 차감되지 않았습니다.
             </p>
             <div className="button-row">
               <Link to="/wallet" className="btn btn-secondary">
@@ -243,12 +278,17 @@ export function RequestCard({ request, options, actions }: { request: MatchReque
             </div>
           </Notice>
         ) : (
-          <Notice tone="info">다른 멤버의 예치금이 부족해 지난 그룹이 확정되지 않았습니다. 토큰은 차감되지 않았고 대기 순서는 그대로입니다.</Notice>
+          <Notice tone="info">
+            다른 멤버의 예치금이 부족해 지난 그룹이 확정되지 않았습니다. 토큰은 차감되지 않았고 대기 순서는
+            그대로입니다.
+          </Notice>
         ))}
 
       {request.status === 'waiting' && <WaitingPanel request={request} options={options} actions={actions} />}
       {request.meeting && <MeetingPanel meeting={request.meeting} />}
-      {(request.status === 'waiting' || request.status === 'needs_charge') && <WithdrawButton request={request} actions={actions} />}
+      {(request.status === 'waiting' || request.status === 'needs_charge') && (
+        <WithdrawButton request={request} actions={actions} />
+      )}
     </article>
   );
 }

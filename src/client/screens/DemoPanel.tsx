@@ -8,6 +8,7 @@ import { Button, Card, Chip, Field, Notice, PageHeader, SourceLabel } from '../c
 import { useSession } from '../session.tsx';
 import { DemoAttendance } from './DemoAttendance.tsx';
 import { IntegrationStatus } from './IntegrationStatus.tsx';
+import { DemoPresets } from './DemoPresets.tsx';
 
 const QUICK_ADVANCE = [
   { label: '+15분', minutes: 15 },
@@ -22,7 +23,8 @@ function offsetText(offsetMs: number): string {
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   const rest = minutes % 60;
-  const parts = [days && `${days}일`, hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(' ') || '1분 미만';
+  const parts =
+    [days && `${days}일`, hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(' ') || '1분 미만';
   return `실제 시간보다 ${parts} ${offsetMs > 0 ? '앞섬' : '늦음'}`;
 }
 
@@ -58,13 +60,20 @@ export function DemoPanel() {
     setUsers(list.users);
     setLedger(ledgerState);
   }, []);
+  useEffect(() => {
+    const reload = () => void load().catch((e) => setMessage({ tone: 'error', text: errorMessage(e) }));
+    window.addEventListener('demo-preset-loaded', reload);
+    return () => window.removeEventListener('demo-preset-loaded', reload);
+  }, [load]);
 
   useEffect(() => {
     if (!demoMode) return;
     load().catch((e: unknown) => setMessage({ tone: 'error', text: errorMessage(e) }));
     // Demo time keeps moving with real time; refresh the display periodically.
     const timer = setInterval(() => {
-      api<ClockState>('GET', '/api/demo/clock').then(setClock, (e: unknown) => setMessage({ tone: 'error', text: errorMessage(e) }));
+      api<ClockState>('GET', '/api/demo/clock').then(setClock, (e: unknown) =>
+        setMessage({ tone: 'error', text: errorMessage(e) }),
+      );
     }, 30_000);
     return () => clearInterval(timer);
   }, [demoMode, load]);
@@ -134,7 +143,9 @@ export function DemoPanel() {
     run(async () => {
       const next = await api<DemoLedgerResponse>('POST', `/api/demo/refunds/${refundId}/resolve`, { outcome });
       setLedger(next);
-      return outcome === 'completed' ? '모의 환불을 완료 처리했습니다.' : '모의 환불을 실패 처리했습니다. 토큰이 사용자에게 돌아갔습니다.';
+      return outcome === 'completed'
+        ? '모의 환불을 완료 처리했습니다.'
+        : '모의 환불을 실패 처리했습니다. 토큰이 사용자에게 돌아갔습니다.';
     });
 
   const reset = () =>
@@ -149,7 +160,9 @@ export function DemoPanel() {
     return (
       <div className="screen narrow">
         <PageHeader title="데모 패널" />
-        <Notice tone="error">데모 모드가 꺼져 있어 데모 패널을 사용할 수 없습니다. (DEMO_MODE=on으로 서버를 다시 시작하세요)</Notice>
+        <Notice tone="error">
+          데모 모드가 꺼져 있어 데모 패널을 사용할 수 없습니다. (DEMO_MODE=on으로 서버를 다시 시작하세요)
+        </Notice>
       </div>
     );
   }
@@ -157,6 +170,7 @@ export function DemoPanel() {
   return (
     <div className="screen">
       <PageHeader title="데모 패널" description="시연 진행용 도구입니다. 실제 서비스에는 없는 화면입니다." />
+      <DemoPresets />
       <DemoAttendance />
       <IntegrationStatus />
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -173,7 +187,12 @@ export function DemoPanel() {
           </div>
           <form className="inline-form" onSubmit={submitCustom}>
             <Field label="직접 입력 (분)" htmlFor="demo-minutes" error={fieldErrors.minutes}>
-              <input id="demo-minutes" inputMode="numeric" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} />
+              <input
+                id="demo-minutes"
+                inputMode="numeric"
+                value={customMinutes}
+                onChange={(e) => setCustomMinutes(e.target.value)}
+              />
             </Field>
             <Button type="submit" disabled={busy}>
               넘기기
@@ -196,7 +215,9 @@ export function DemoPanel() {
         </Card>
 
         <Card title="초기화">
-          <p className="muted">모든 데이터를 처음 시드 상태로 되돌리고 데모 시각을 실제 시간으로 맞춥니다. 로그인 상태는 유지됩니다.</p>
+          <p className="muted">
+            모든 데이터를 처음 시드 상태로 되돌리고 데모 시각을 실제 시간으로 맞춥니다. 로그인 상태는 유지됩니다.
+          </p>
           {confirmReset ? (
             <div className="confirm">
               <p>
@@ -229,10 +250,13 @@ export function DemoPanel() {
               <dl className="facts">
                 <dt>미배분</dt>
                 <dd>
-                  {ledger.verification.totals.unallocated.toLocaleString('ko-KR')}토큰 <span className="muted small">배분 정책 미정</span>
+                  {ledger.verification.totals.unallocated.toLocaleString('ko-KR')}토큰{' '}
+                  <span className="muted small">배분 정책 미정</span>
                 </dd>
                 <dt>충전 − 환불</dt>
-                <dd>{(ledger.verification.totals.topups - ledger.verification.totals.refunds).toLocaleString('ko-KR')}토큰</dd>
+                <dd>
+                  {(ledger.verification.totals.topups - ledger.verification.totals.refunds).toLocaleString('ko-KR')}토큰
+                </dd>
                 <dt>장부 항목</dt>
                 <dd>{ledger.verification.entries.toLocaleString('ko-KR')}건</dd>
               </dl>
@@ -271,9 +295,19 @@ export function DemoPanel() {
 
       <Card title="사용자 전환" actions={<SourceLabel>모의 로그인</SourceLabel>}>
         <Field label="검색 (닉네임, 지역, 종목)" htmlFor="demo-user-search">
-          <input id="demo-user-search" type="search" value={query} placeholder="예: 해운대, 풋살" onChange={(e) => setQuery(e.target.value)} />
+          <input
+            id="demo-user-search"
+            type="search"
+            value={query}
+            placeholder="예: 해운대, 풋살"
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </Field>
-        <p className="muted small">{users ? `${filtered.length}명 / 전체 ${users.length}명 · 누르면 바로 그 사용자로 로그인합니다.` : '불러오는 중…'}</p>
+        <p className="muted small">
+          {users
+            ? `${filtered.length}명 / 전체 ${users.length}명 · 누르면 바로 그 사용자로 로그인합니다.`
+            : '불러오는 중…'}
+        </p>
         <ul className="user-list">
           {filtered.map((user) => (
             <li key={user.id}>

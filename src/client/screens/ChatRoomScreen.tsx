@@ -125,7 +125,11 @@ export function ChatRoomScreen() {
     setSending(true);
     setSendError(null);
     try {
-      const { message } = await api<ChatMessageResponse>('POST', `/api/chat/rooms/${encodeURIComponent(roomId)}/messages`, { body: draft });
+      const { message } = await api<ChatMessageResponse>(
+        'POST',
+        `/api/chat/rooms/${encodeURIComponent(roomId)}/messages`,
+        { body: draft },
+      );
       stick.current = true;
       setMessages((m) => merge(m, [message]));
       setDraft('');
@@ -163,7 +167,9 @@ export function ChatRoomScreen() {
   return (
     <div className="chat-room">
       <header className="chat-head">
-        <Link to={`/meetings/${roomId}`} className="btn btn-secondary">모임 · 출석 확인</Link>
+        <Link to={`/meetings/${roomId}`} className="btn btn-secondary">
+          모임 · 출석 확인
+        </Link>
         <div className="chat-head-title">
           <Link to="/chat" className="btn btn-ghost chat-back" aria-label="채팅 목록으로">
             ‹ 목록
@@ -196,7 +202,9 @@ export function ChatRoomScreen() {
             <dt>예치</dt>
             <dd>
               {room.escrow.held ? (
-                <span className="status-chip status-matched">{room.escrow.amount}토큰씩 예치 완료</span>
+                <span className="status-chip status-matched">
+                  1인 예치 기준 {room.escrow.amount}토큰 · 반환 현황은 모임 화면
+                </span>
               ) : (
                 <span className="status-chip">{meetingStatusLabel(room.meetingStatus)}</span>
               )}
@@ -220,7 +228,11 @@ export function ChatRoomScreen() {
         </details>
       </header>
 
-      {!connected && <p className="chat-offline small">실시간 연결이 끊겨 다시 연결하는 중입니다. 보낸 메시지는 저장되고, 연결되면 놓친 메시지를 받아옵니다.</p>}
+      {!connected && (
+        <p className="chat-offline small">
+          실시간 연결이 끊겨 다시 연결하는 중입니다. 보낸 메시지는 저장되고, 연결되면 놓친 메시지를 받아옵니다.
+        </p>
+      )}
 
       <ol
         className="msg-list"
@@ -232,9 +244,15 @@ export function ChatRoomScreen() {
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_TO_BOTTOM_PX;
         }}
       >
-        {messages.length === 0 && <li className="msg-empty muted">AI 매니저가 곧 인사를 건넵니다. 먼저 인사를 남겨도 좋아요.</li>}
+        {messages.length === 0 && (
+          <li className="msg-empty muted">AI 매니저가 곧 인사를 건넵니다. 먼저 인사를 남겨도 좋아요.</li>
+        )}
         {messages.map((m, i) => (
-          <Message key={m.seq} message={m} showDay={i === 0 || seoulDateKey(messages[i - 1]?.createdAt ?? m.createdAt) !== seoulDateKey(m.createdAt)} />
+          <Message
+            key={m.seq}
+            message={m}
+            showDay={i === 0 || seoulDateKey(messages[i - 1]?.createdAt ?? m.createdAt) !== seoulDateKey(m.createdAt)}
+          />
         ))}
       </ol>
 

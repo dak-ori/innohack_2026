@@ -1,5 +1,18 @@
 # Architecture and conventions
 
+## Assembled attendance, settlement, ratings and integrations
+
+The direct continuation adds these modules without changing the ledger writer boundary:
+
+- `attendance.ts`: two-factor offline check-in in the -30/+15 minute window and within 200m; online interval union clipped to the scheduled meeting, with a 50% participation threshold. Client-reported browser coordinates are not hardware attestation. Manual code or demo coordinates are labeled mock. Only the owner sees coordinate attempt history.
+- `settlement.ts`: unverified attendance becomes no-show only after the 24-hour objection window, excluding unresolved objections. Settlement runs no earlier than the scheduled end. Rewards are integer equal shares, remainder stays unallocated. All-no-show returns escrow and still records penalties. A correction reverses attributable ledger entries atomically; insufficient recipient balance leaves a visible manual case without negative balances. Attendance/penalty correction remains recorded.
+- `ratings.ts` and `reputation.ts`: verified peers rate once after settlement, within 7 days. Manner and punctuality averages default to 3; skill fit averages -1/0/+1. Effective manner is average minus active penalties clamped to 1–5. Effective skill is declared skill plus the fit average. Matching uses these automatically; meeting member values are snapshots, preserving historical hard-condition audits. Public group views expose summary counts, while detailed penalty history remains owner-only.
+- `presets.ts`: eight operator-only starting states use reset, registration, ledger and clock services. A per-context loading lock rejects overlapping loads. Home uses the pure shared `nextAction` mapping. See the Korean guide for replay instructions.
+- `integrations.ts` configures server-only AI and weather at process startup. Isolated contexts default to no network. AI jobs run outside the serial matching queue but serialize provider calls per room; a reset generation discards stale output. Secrets never enter browser payloads. Opening messages and mentions have unique message keys; generated summaries remain separate from computed match reasons.
+- Weather sends venue coordinates and meeting date only; cache lasts 30 demo-clock minutes. Recorded fixtures and injected failures cover automatic tests. `check:live` is a manual probe and only reads an environment file explicitly passed by path.
+
+`docs/responsive-audit.md` distinguishes source checks from the outstanding real browser/device verification. The direct continuation does not change the original Devlyn queue's acceptance receipts.
+
 This document is the contract later tasks follow. Extend it when you add a convention; do not replace the stack.
 
 ## Stack

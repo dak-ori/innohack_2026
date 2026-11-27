@@ -24,7 +24,7 @@ import {
 import { notify } from './notifications.ts';
 import { listVenues, travelLookup } from './places.ts';
 import { ageOf } from './users.ts';
-import { effectiveManner } from './reputation.ts';
+import { effectiveManner, effectiveSkill, ratingAverages } from './reputation.ts';
 
 export function engineContext(app: AppContext): EngineContext {
   const m = POLICY.matching;
@@ -67,7 +67,9 @@ export function toCandidate(app: AppContext, row: RequestRow): Candidate {
     windows: mergeIntervals(c.windows.map((w) => ({ start: Date.parse(w.start), end: Date.parse(w.end) }))),
     age: ageOf(app, row.birth_year),
     gender: row.gender,
-    skill: c.skill,
+    declaredSkill: c.skill,
+    skill: effectiveSkill(app, row.user_id, c.skill),
+    punctuality: ratingAverages(app, row.user_id).punctuality,
     manner: effectiveManner(app, row.user_id),
     ageMin: c.ageMin,
     ageMax: c.ageMax,
@@ -85,7 +87,9 @@ export function toCandidate(app: AppContext, row: RequestRow): Candidate {
 
 /** Every waiting request, in registration order. */
 export function loadWaitingPool(app: AppContext): Candidate[] {
-  const rows = app.db.prepare(`${REQUEST_WITH_USER} WHERE r.status = 'waiting' ORDER BY r.id`).all() as unknown as RequestRow[];
+  const rows = app.db
+    .prepare(`${REQUEST_WITH_USER} WHERE r.status = 'waiting' ORDER BY r.id`)
+    .all() as unknown as RequestRow[];
   return rows.map((row) => toCandidate(app, row));
 }
 
@@ -153,10 +157,19 @@ export function commitGroup(app: AppContext, plan: GroupPlan): CommitResult {
         now,
       );
     const insertMember = app.db.prepare(
-      'INSERT INTO meeting_members (meeting_id, user_id, request_id, skill, manner, travel_minutes, team) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO meeting_members (meeting_id, user_id, request_id, skill, manner, travel_minutes, team, effective_skill) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     );
     members.forEach((m, i) => {
-      insertMember.run(meetingId, m.userId, m.requestId, m.skill, m.manner, plan.travel?.[i] ?? null, split?.teams[i] ?? null);
+      insertMember.run(
+        meetingId,
+        m.userId,
+        m.requestId,
+        m.declaredSkill ?? m.skill,
+        m.manner,
+        plan.travel?.[i] ?? null,
+        split?.teams[i] ?? null,
+        m.skill,
+      );
     });
 
     try {
@@ -170,13 +183,19 @@ export function commitGroup(app: AppContext, plan: GroupPlan): CommitResult {
       const failure = error.shortfalls
         .filter((s) => s.userId !== null)
         .map((s) => ({ userId: s.userId as string, missing: s.missing }));
-      app.db.prepare("UPDATE meetings SET status = 'escrow_failed', failure = ? WHERE id = ?").run(JSON.stringify(failure), meetingId);
-      const markShort = app.db.prepare("UPDATE match_requests SET status = 'needs_charge', updated_at = ? WHERE id = ?");
+      app.db
+        .prepare("UPDATE meetings SET status = 'escrow_failed', failure = ? WHERE id = ?")
+        .run(JSON.stringify(failure), meetingId);
+      const markShort = app.db.prepare(
+        "UPDATE match_requests SET status = 'needs_charge', updated_at = ? WHERE id = ?",
+      );
       for (const m of members) if (failure.some((f) => f.userId === m.userId)) markShort.run(now, m.requestId);
       return { ok: false, failedUserIds: failure.map((f) => f.userId) };
     }
 
-    const markMatched = app.db.prepare("UPDATE match_requests SET status = 'matched', meeting_id = ?, updated_at = ? WHERE id = ?");
+    const markMatched = app.db.prepare(
+      "UPDATE match_requests SET status = 'matched', meeting_id = ?, updated_at = ? WHERE id = ?",
+    );
     const where = plan.venue ? plan.venue.name : '온라인';
     for (const m of members) {
       markMatched.run(meetingId, now, m.requestId);
@@ -207,7 +226,9 @@ export function scheduleMatching(app: AppContext): void {
 export const matchingPending = (app: AppContext): boolean => app.jobs.isPending('matching');
 
 export function meetingStatus(app: AppContext, meetingId: string): MeetingStatus {
-  const row = app.db.prepare('SELECT status FROM meetings WHERE id = ?').get(meetingId) as { status: MeetingStatus } | undefined;
+  const row = app.db.prepare('SELECT status FROM meetings WHERE id = ?').get(meetingId) as
+    | { status: MeetingStatus }
+    | undefined;
   if (!row) throw notFound('모임을 찾을 수 없습니다.');
   return row.status;
 }
@@ -219,12 +240,20 @@ export function meetingHardViolations(app: AppContext, meetingId: string): strin
     | undefined;
   if (!meeting) throw notFound('모임을 찾을 수 없습니다.');
   const rows = app.db
-    .prepare(`${REQUEST_WITH_USER} JOIN meeting_members mm ON mm.request_id = r.id WHERE mm.meeting_id = ? ORDER BY r.id`)
+    .prepare(
+      `${REQUEST_WITH_USER} JOIN meeting_members mm ON mm.request_id = r.id WHERE mm.meeting_id = ? ORDER BY r.id`,
+    )
     .all(meetingId) as unknown as RequestRow[];
   const ctx = engineContext(app);
   return hardViolations(
     {
-      members: rows.map((row) => toCandidate(app, row)),
+      members: rows.map((row) => {
+        const candidate = toCandidate(app, row);
+        const saved = app.db
+          .prepare('SELECT effective_skill,manner FROM meeting_members WHERE meeting_id=? AND user_id=?')
+          .get(meetingId, row.user_id) as { effective_skill: number; manner: number };
+        return { ...candidate, skill: saved.effective_skill, manner: saved.manner };
+      }),
       slot: { start: Date.parse(meeting.starts_at), end: Date.parse(meeting.ends_at) },
       venue: ctx.venues.find((v) => v.id === meeting.venue_id) ?? null,
     },

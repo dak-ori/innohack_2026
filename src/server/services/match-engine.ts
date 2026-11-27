@@ -1,7 +1,14 @@
 // The matching engine (FR-05): a deterministic, explainable computation with no I/O.
 // Hard conditions filter groups; a weighted score ranks the feasible ones. matching.ts loads the
 // pool from the database and commits the groups this module plans.
-import { categoryOf, type CategoryId, type DistrictId, type Gender, type GenderMix, type WaitingReason } from '../../shared/domain.ts';
+import {
+  categoryOf,
+  type CategoryId,
+  type DistrictId,
+  type Gender,
+  type GenderMix,
+  type WaitingReason,
+} from '../../shared/domain.ts';
 
 export interface Interval {
   start: number;
@@ -24,6 +31,8 @@ export interface Candidate {
   skill: number;
   /** Effective manner rating. */
   manner: number;
+  punctuality?: number;
+  declaredSkill?: number;
   ageMin: number;
   ageMax: number;
   ageRequired: boolean;
@@ -47,6 +56,7 @@ export interface Venue {
 }
 
 export interface ScoreWeights {
+  punctuality?: number;
   skill: number;
   manner: number;
   travel: number;
@@ -128,7 +138,11 @@ const viable = (intervals: readonly Interval[], duration: number, now: number) =
  * The earliest common window that starts in the future and fits the duration. The meeting starts
  * at that window's start — the latest window start among the members — and lasts `duration`.
  */
-function slotIn(common: readonly Interval[], duration: number, now: number): { window: Interval; slot: Interval } | null {
+function slotIn(
+  common: readonly Interval[],
+  duration: number,
+  now: number,
+): { window: Interval; slot: Interval } | null {
   const window = common.find((i) => i.start >= now && i.end - i.start >= duration);
   return window ? { window, slot: { start: window.start, end: window.start + duration } } : null;
 }
@@ -150,7 +164,10 @@ function genderBalanced(members: readonly Candidate[]): boolean {
 }
 
 /** The fields of a request that decide which venues it can reach. */
-export type VenueLimits = Pick<Candidate, 'requestId' | 'category' | 'departure' | 'maxTravelMinutes' | 'maxExtraCostKrw'>;
+export type VenueLimits = Pick<
+  Candidate,
+  'requestId' | 'category' | 'departure' | 'maxTravelMinutes' | 'maxExtraCostKrw'
+>;
 
 function offlineLimits(m: VenueLimits): { departure: DistrictId; maxTravel: number; maxCost: number } {
   if (m.departure === null || m.maxTravelMinutes === null || m.maxExtraCostKrw === null) {
@@ -171,7 +188,11 @@ export interface RankedVenue {
  * Every feasible sample venue (inside every member's travel range and cost cap), best first:
  * smallest worst-case member travel time, then lower cost, then name.
  */
-export function rankVenues(members: readonly VenueLimits[], ctx: Pick<EngineContext, 'venues' | 'travel'>, relax: Relax = STRICT): RankedVenue[] {
+export function rankVenues(
+  members: readonly VenueLimits[],
+  ctx: Pick<EngineContext, 'venues' | 'travel'>,
+  relax: Relax = STRICT,
+): RankedVenue[] {
   const limits = members.map(offlineLimits);
   const ranked: RankedVenue[] = [];
   for (const venue of ctx.venues) {
@@ -181,11 +202,20 @@ export function rankVenues(members: readonly VenueLimits[], ctx: Pick<EngineCont
     if (!relax.has('cost') && limits.some((l) => venue.costKrw > l.maxCost)) continue;
     ranked.push({ venue, travel, worst: Math.max(...travel) });
   }
-  return ranked.sort((a, b) => a.worst - b.worst || a.venue.costKrw - b.venue.costKrw || (a.venue.name < b.venue.name ? -1 : a.venue.name > b.venue.name ? 1 : 0));
+  return ranked.sort(
+    (a, b) =>
+      a.worst - b.worst ||
+      a.venue.costKrw - b.venue.costKrw ||
+      (a.venue.name < b.venue.name ? -1 : a.venue.name > b.venue.name ? 1 : 0),
+  );
 }
 
 /** The best feasible venue (see `rankVenues`), or null when none lies inside every member's limits. */
-function chooseVenue(members: readonly Candidate[], ctx: EngineContext, relax: Relax): { venue: Venue; travel: number[] } | null {
+function chooseVenue(
+  members: readonly Candidate[],
+  ctx: EngineContext,
+  relax: Relax,
+): { venue: Venue; travel: number[] } | null {
   const best = rankVenues(members, ctx, relax)[0];
   return best ? { venue: best.venue, travel: best.travel } : null;
 }
@@ -203,21 +233,28 @@ function genderFit(x: Candidate, members: readonly Candidate[]): number {
   return 1;
 }
 
-const mean = (values: readonly number[]) => (values.length === 0 ? 1 : values.reduce((a, b) => a + b, 0) / values.length);
+const mean = (values: readonly number[]) =>
+  values.length === 0 ? 1 : values.reduce((a, b) => a + b, 0) / values.length;
 
 /**
  * Group score in [0, 1]: weighted skill closeness, effective manner, worst-case travel (offline),
  * closeness to each member's preferred age range, length of the common window and 성별 구성 preference.
  */
-export function scoreGroup(members: readonly Candidate[], window: Interval | null, travel: readonly number[] | null, ctx: EngineContext): number {
+export function scoreGroup(
+  members: readonly Candidate[],
+  window: Interval | null,
+  travel: readonly number[] | null,
+  ctx: EngineContext,
+): number {
   const w = ctx.weights;
   const skills = members.map((m) => m.skill);
   const ageFits = members.flatMap((x) => members.filter((y) => y !== x).map((y) => ageFit(x, y, ctx)));
   const first = members[0] as Candidate;
   const duration = durationMs(ctx, first.category);
   const parts: [number, number][] = [
-    [w.skill, 1 - (Math.max(...skills) - Math.min(...skills)) / 3],
+    [w.skill, clamp01(1 - (Math.max(...skills) - Math.min(...skills)) / 3)],
     [w.manner, clamp01((mean(members.map((m) => m.manner)) - 1) / 4)],
+    [w.punctuality ?? 0, clamp01((mean(members.map((m) => m.punctuality ?? 3)) - 1) / 4)],
     [w.age, mean(ageFits)],
     [w.time, window ? clamp01((window.end - window.start) / (2 * duration)) : 0],
     [w.gender, mean(members.map((x) => genderFit(x, members)))],
@@ -249,10 +286,16 @@ function pairScore(a: Candidate, b: Candidate, ctx: EngineContext, relax: Relax)
   return scoreGroup([a, b], window, travel, ctx);
 }
 
-function evaluate(chosen: readonly Candidate[], common: readonly Interval[] | null, ctx: EngineContext, relax: Relax): GroupPlan | null {
+function evaluate(
+  chosen: readonly Candidate[],
+  common: readonly Interval[] | null,
+  ctx: EngineContext,
+  relax: Relax,
+): GroupPlan | null {
   const n = chosen.length;
   if (chosen.some((m) => n < m.sizeMin || n > m.sizeMax)) return null;
-  if (!relax.has('hard') && chosen.some((m) => m.genderRequired && m.genderMix === 'mixed') && !genderBalanced(chosen)) return null;
+  if (!relax.has('hard') && chosen.some((m) => m.genderRequired && m.genderMix === 'mixed') && !genderBalanced(chosen))
+    return null;
   const members = [...chosen].sort((a, b) => a.requestId - b.requestId);
   const first = members[0] as Candidate;
   let window: Interval | null = null;
@@ -289,7 +332,12 @@ function better(plan: GroupPlan, best: GroupPlan | null): boolean {
  * of any category; only compatible ones are used). The search is bounded to the anchor's
  * `candidateLimit` best-scoring compatible partners.
  */
-export function findBestGroup(anchor: Candidate, pool: readonly Candidate[], ctx: EngineContext, relax: Relax = STRICT): GroupPlan | null {
+export function findBestGroup(
+  anchor: Candidate,
+  pool: readonly Candidate[],
+  ctx: EngineContext,
+  relax: Relax = STRICT,
+): GroupPlan | null {
   const memo = new Map<string, number | null>();
   const pair = (a: Candidate, b: Candidate): number | null => {
     const key = a.requestId < b.requestId ? `${a.requestId}:${b.requestId}` : `${b.requestId}:${a.requestId}`;
@@ -342,7 +390,11 @@ export type CommitResult = { ok: true } | { ok: false; failedUserIds: readonly s
  * again with the rest. Passes repeat until one forms nothing, so afterwards no remaining request
  * can form a group with the remaining pool.
  */
-export function runEngine(pool: readonly Candidate[], ctx: EngineContext, commit: (plan: GroupPlan) => CommitResult): void {
+export function runEngine(
+  pool: readonly Candidate[],
+  ctx: EngineContext,
+  commit: (plan: GroupPlan) => CommitResult,
+): void {
   const waiting = new Map([...pool].sort((a, b) => a.requestId - b.requestId).map((c) => [c.requestId, c]));
   let changed = true;
   while (changed) {
@@ -402,7 +454,10 @@ export const isTeamSport = (category: CategoryId): boolean => categoryOf(categor
  * Independently re-checks a formed group against every member's hard conditions and returns a
  * description of each violation (empty when none). Used by tests and scenarios as the oracle.
  */
-export function hardViolations(group: { members: readonly Candidate[]; slot: Interval | null; venue: Venue | null }, ctx: Pick<EngineContext, 'travel' | 'meetingMinutes'>): string[] {
+export function hardViolations(
+  group: { members: readonly Candidate[]; slot: Interval | null; venue: Venue | null },
+  ctx: Pick<EngineContext, 'travel' | 'meetingMinutes'>,
+): string[] {
   const { members, slot, venue } = group;
   const out: string[] = [];
   const n = members.length;
@@ -415,7 +470,11 @@ export function hardViolations(group: { members: readonly Candidate[]; slot: Int
     if (m.category !== first.category || m.offline !== first.offline) out.push(`${who}: 종목·방식 불일치`);
     if (n < m.sizeMin || n > m.sizeMax) out.push(`${who}: 인원 ${n}명이 희망 인원 밖`);
     const duration = ctx.meetingMinutes[m.category] * MINUTE;
-    if (!slot || slot.end - slot.start !== duration || !m.windows.some((w) => w.start <= slot.start && slot.end <= w.end)) {
+    if (
+      !slot ||
+      slot.end - slot.start !== duration ||
+      !m.windows.some((w) => w.start <= slot.start && slot.end <= w.end)
+    ) {
       out.push(`${who}: 모임 시간이 가능 시간 밖`);
     }
     if (m.offline) {
@@ -427,8 +486,10 @@ export function hardViolations(group: { members: readonly Candidate[]; slot: Int
       }
     } else if (venue) out.push(`${who}: 온라인 모임에 시설이 있음`);
     if (m.ageRequired && others.some((o) => o.age < m.ageMin || o.age > m.ageMax)) out.push(`${who}: 필수 연령대 위반`);
-    if (m.genderRequired && m.genderMix === 'same' && others.some((o) => o.gender !== m.gender)) out.push(`${who}: 필수 동성만 위반`);
-    if (m.genderRequired && m.genderMix === 'mixed' && !genderBalanced(members)) out.push(`${who}: 필수 혼성 균형 위반`);
+    if (m.genderRequired && m.genderMix === 'same' && others.some((o) => o.gender !== m.gender))
+      out.push(`${who}: 필수 동성만 위반`);
+    if (m.genderRequired && m.genderMix === 'mixed' && !genderBalanced(members))
+      out.push(`${who}: 필수 혼성 균형 위반`);
     if (m.skillRequired && others.some((o) => Math.abs(o.skill - m.skill) > 1)) out.push(`${who}: 필수 숙련도 위반`);
   }
   return out;
@@ -481,9 +542,13 @@ export function diagnose(anchor: Candidate, pool: readonly Candidate[], ctx: Eng
       Math.max(anchor.sizeMin, c.sizeMin) <= Math.min(anchor.sizeMax, c.sizeMax) &&
       intersect(anchor.windows, c.windows).some((i) => i.end > ctx.now),
   );
-  const timed = cohort.filter((c) => slotIn(intersect(anchor.windows, c.windows), durationMs(ctx, anchor.category), ctx.now));
+  const timed = cohort.filter((c) =>
+    slotIn(intersect(anchor.windows, c.windows), durationMs(ctx, anchor.category), ctx.now),
+  );
   const accepted = timed.filter((c) => accepts(anchor, c) && accepts(c, anchor));
-  const reachable = anchor.offline ? accepted.filter((c) => chooseVenue([anchor, c], ctx, new Set(['cost']))) : accepted;
+  const reachable = anchor.offline
+    ? accepted.filter((c) => chooseVenue([anchor, c], ctx, new Set(['cost'])))
+    : accepted;
   const compatibleOthers = anchor.offline ? reachable.filter((c) => chooseVenue([anchor, c], ctx, STRICT)) : reachable;
   const result = (reason: WaitingReason | null): Diagnosis => ({ reason, ...closest(compatibleOthers) });
 
@@ -534,7 +599,11 @@ const MAX_TIME_TRIES = 12;
  * Single-condition changes that would form a group with the current pool, at most one per kind
  * (the smallest change of that kind). Nothing is applied here.
  */
-export function suggestChanges(anchor: Candidate, pool: readonly Candidate[], ctx: EngineContext): { change: ConditionChange; groupSize: number }[] {
+export function suggestChanges(
+  anchor: Candidate,
+  pool: readonly Candidate[],
+  ctx: EngineContext,
+): { change: ConditionChange; groupSize: number }[] {
   const others = pool.filter((c) => c.requestId !== anchor.requestId);
   const out: { change: ConditionChange; groupSize: number }[] = [];
   const firstWorking = (changes: Iterable<ConditionChange>): void => {
@@ -563,10 +632,12 @@ export function suggestChanges(anchor: Candidate, pool: readonly Candidate[], ct
   firstWorking(windows.slice(0, MAX_TIME_TRIES).map((window) => ({ kind: 'time', window })));
 
   const smaller: ConditionChange[] = [];
-  for (let k = anchor.sizeMin - 1; k >= ctx.limits.sizeMin; k -= 1) smaller.push({ kind: 'size', sizeMin: k, sizeMax: anchor.sizeMax });
+  for (let k = anchor.sizeMin - 1; k >= ctx.limits.sizeMin; k -= 1)
+    smaller.push({ kind: 'size', sizeMin: k, sizeMax: anchor.sizeMax });
   firstWorking(smaller);
   const larger: ConditionChange[] = [];
-  for (let k = anchor.sizeMax + 1; k <= ctx.limits.sizeMax; k += 1) larger.push({ kind: 'size', sizeMin: anchor.sizeMin, sizeMax: k });
+  for (let k = anchor.sizeMax + 1; k <= ctx.limits.sizeMax; k += 1)
+    larger.push({ kind: 'size', sizeMin: anchor.sizeMin, sizeMax: k });
   firstWorking(larger);
 
   if (anchor.offline) {
@@ -576,7 +647,9 @@ export function suggestChanges(anchor: Candidate, pool: readonly Candidate[], ct
         .filter((minutes) => minutes <= ctx.limits.travelMax)
         .map((maxTravelMinutes) => ({ kind: 'travel', maxTravelMinutes })),
     );
-    const costs = [...new Set(ctx.venues.filter((v) => v.category === anchor.category && v.costKrw > maxCost).map((v) => v.costKrw))];
+    const costs = [
+      ...new Set(ctx.venues.filter((v) => v.category === anchor.category && v.costKrw > maxCost).map((v) => v.costKrw)),
+    ];
     firstWorking(costs.sort((a, b) => a - b).map((maxExtraCostKrw) => ({ kind: 'cost', maxExtraCostKrw })));
   }
 

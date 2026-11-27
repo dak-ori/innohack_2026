@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { categoryLabel, districtLabel, genderLabel, providerLabel } from '../../shared/domain.ts';
 import { Card, Chip, PageHeader, SourceLabel } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
+import { NextActionCard } from '../components/NextActionCard.tsx';
 
 export function HomeScreen() {
   const { state } = useSession();
@@ -11,8 +12,16 @@ export function HomeScreen() {
   return (
     <div className="screen">
       <PageHeader title={`안녕하세요, ${user.nickname}님`} description="오늘 함께할 모임을 찾아보세요." />
+      <NextActionCard userId={user.id} />
       <div className="grid">
-        <Card title="내 정보" actions={<Link to="/profile" className="text-link">수정</Link>}>
+        <Card
+          title="내 정보"
+          actions={
+            <Link to="/profile" className="text-link">
+              수정
+            </Link>
+          }
+        >
           <dl className="facts">
             <dt>활동 지역</dt>
             <dd>{districtLabel(user.district)}</dd>
