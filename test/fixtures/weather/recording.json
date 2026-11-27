@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-27T10:00:33.196Z",
+  "provider": "Open-Meteo",
+  "outcome": "success",
+  "latencyMs": 1583,
+  "request": {
+    "latitude": 35.1786,
+    "longitude": 129.1997,
+    "meetingStart": "2026-11-27T10:00:33.196Z",
+    "marine": true
+  },
+  "values": {
+    "temperatureC": 15.5,
+    "precipitationChancePercent": 0,
+    "windSpeedMs": 3.77,
+    "waveHeightM": 0.64
+  },
+  "origin": "Recorded public Open-Meteo API responses; not synthetic observations.",
+  "attribution": "Open-Meteo and its weather model providers, CC BY 4.0",
+  "licence": "https://open-meteo.com/en/licence"
+}
