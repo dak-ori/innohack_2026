@@ -1,12 +1,14 @@
 // The matching run (FR-03, FR-05, NFR-04): loads the waiting pool, lets the engine plan groups and
 // commits each group with an all-or-nothing escrow. It runs as a job on the in-process queue.
 import type { MatchConditions, MatchReasons } from '../../shared/api.ts';
-import type { CategoryId, Gender, MeetingStatus } from '../../shared/domain.ts';
-import { seoulYear } from '../../shared/time.ts';
+import { categoryLabel, type CategoryId, type Gender, type MeetingStatus } from '../../shared/domain.ts';
+import { formatSeoulDateTime } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
 import { notFound } from '../http/errors.ts';
 import { POLICY } from '../policy.ts';
+import { createRoom } from './chat.ts';
+import { scheduleBot } from './chat-bot.ts';
 import { holdGroup, InsufficientBalanceError } from './ledger.ts';
 import {
   hardViolations,
@@ -19,7 +21,9 @@ import {
   type EngineContext,
   type GroupPlan,
 } from './match-engine.ts';
+import { notify } from './notifications.ts';
 import { listVenues, travelLookup } from './places.ts';
+import { ageOf } from './users.ts';
 
 export function engineContext(app: AppContext): EngineContext {
   const m = POLICY.matching;
@@ -53,8 +57,6 @@ const REQUEST_WITH_USER = `SELECT r.id, r.user_id, r.category, r.conditions, u.n
   FROM match_requests r JOIN users u ON u.id = r.user_id`;
 
 export const parseConditions = (json: string): MatchConditions => JSON.parse(json) as MatchConditions;
-
-export const ageOf = (app: AppContext, birthYear: number): number => seoulYear(app.clock.now()) - birthYear;
 
 export function toCandidate(app: AppContext, row: RequestRow): Candidate {
   const c = parseConditions(row.conditions);
@@ -177,7 +179,19 @@ export function commitGroup(app: AppContext, plan: GroupPlan): CommitResult {
     }
 
     const markMatched = app.db.prepare("UPDATE match_requests SET status = 'matched', meeting_id = ?, updated_at = ? WHERE id = ?");
-    for (const m of members) markMatched.run(meetingId, now, m.requestId);
+    const where = plan.venue ? plan.venue.name : '온라인';
+    for (const m of members) {
+      markMatched.run(meetingId, now, m.requestId);
+      notify(app, m.userId, {
+        type: 'match_formed',
+        title: '매칭이 성사되었습니다',
+        body: `${categoryLabel(first.category)} ${members.length}명 그룹이 확정되어 ${POLICY.escrowTokens}토큰이 예치되었습니다. ${formatSeoulDateTime(new Date(slot.start))} · ${where}`,
+        link: '/match',
+      });
+    }
+    // FR-06: the confirmed members get their room in the same transaction; the bot speaks later (NFR-04).
+    createRoom(app, meetingId);
+    scheduleBot(app, meetingId);
     return { ok: true };
   });
 }

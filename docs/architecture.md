@@ -218,3 +218,11 @@ Mobile-first CSS in `src/client/styles.css`. Below 768 px the navigation is a fi
 - `.env` is optional; `main.ts` loads it with `process.loadEnvFile` when present. Tests and scenarios never load it. `OPENAI_API_KEY` is read only from `process.env`, never logged and never sent to the client. `.env` is git-ignored; `.env.example` documents every variable.
 - `HOST` (default `localhost`) and `PORT` (default `3000`) choose the bind address. `--lan` (`npm run start:lan`) binds `0.0.0.0` and prints `LAN http://<ip>:<port>` for each non-internal IPv4 address.
 - `DEMO_MODE` defaults to on; `off` makes every `demoRoute` answer 403.
+
+## Chat and notifications
+
+The HTTP server upgrades `/api/ws` with the same session cookie and same-origin validation. Clients send `{type:"subscribe",roomId,afterSeq}` or `{type:"unsubscribe",roomId}`. The server returns `subscribed` with missed messages, `message` with a per-room server sequence, or `error`. Every subscription validates room membership. HTTP posts store messages before the after-commit live broadcast. A reconnect subscribes after the last received sequence. Sessions revoked by logout/switch also close their sockets.
+
+`services/notifications.ts` persists open-string event types and broadcasts only to that user's connections after commit. Read marking and the notification list use authenticated owner routes. The global bell and 알림함 visibly identify the mock push integration.
+
+`services/chat-bot.ts` schedules prepared text generation on the existing job queue after room creation commits. `BotWriter` receives only computed meeting facts; the room and member messages remain available while generation is pending. Unique bot keys prevent duplicate openings. Labels distinguish prepared sentences, sample venue/travel and sample weather. No external text service is called by the default writer.

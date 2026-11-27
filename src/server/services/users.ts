@@ -41,6 +41,9 @@ const USER_COLUMNS = 'id, nickname, birth_year, gender, region, district, featur
 const CATEGORY_ORDER = `CASE category WHEN 'futsal' THEN 1 WHEN 'running' THEN 2 WHEN 'surfing' THEN 3
   WHEN 'boardgame' THEN 4 ELSE 5 END`;
 
+/** Age in Seoul calendar years by the demo clock. */
+export const ageOf = (app: AppContext, birthYear: number): number => seoulYear(app.clock.now()) - birthYear;
+
 function toProfile(row: UserRow, interests: Interest[]): UserProfile {
   return {
     id: row.id,

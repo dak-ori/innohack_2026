@@ -3,14 +3,20 @@
 import { createClock, type Clock } from './clock.ts';
 import { openDatabase, type Db } from './db.ts';
 import { JobQueue } from './jobs.ts';
+import { RealtimeHub } from './realtime.ts';
+import { preparedSentences, type BotWriter } from './services/bot-sentences.ts';
 import { ensureSeeded } from './services/demo.ts';
 
 export interface AppContext {
   db: Db;
   clock: Clock;
   demoMode: boolean;
-  /** In-process background jobs (the matching run). */
+  /** In-process background jobs (the matching run, the chat bot). */
   jobs: JobQueue;
+  /** Open WebSockets and their room subscriptions, for live delivery. */
+  realtime: RealtimeHub;
+  /** The AI manager's text boundary: prepared sentences in this build. */
+  botWriter: BotWriter;
 }
 
 export interface ContextOptions {
@@ -24,7 +30,14 @@ export interface ContextOptions {
 /** Opens the database, applies the schema and loads the seed if the database is empty. */
 export function createAppContext(options: ContextOptions): AppContext {
   const db = openDatabase(options.dbPath);
-  const app: AppContext = { db, clock: createClock(db, options.realNow), demoMode: options.demoMode, jobs: new JobQueue() };
+  const app: AppContext = {
+    db,
+    clock: createClock(db, options.realNow),
+    demoMode: options.demoMode,
+    jobs: new JobQueue(),
+    realtime: new RealtimeHub(),
+    botWriter: preparedSentences,
+  };
   ensureSeeded(app);
   return app;
 }

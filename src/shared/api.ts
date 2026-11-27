@@ -313,3 +313,108 @@ export interface MatchOptions {
   defaults: Record<CategoryId, MatchConditionsInput>;
   available: number;
 }
+
+// ---------- Chat, notifications and the realtime socket (FR-06, FR-07, NFR-02) ----------
+
+/** A room member as other members see them: 닉네임, 숙련도, manner rating and age band only. */
+export interface ChatMemberView {
+  nickname: string;
+  skill: number;
+  manner: number;
+  ageBand: string;
+}
+
+export type ChatMessageKind = 'member' | 'bot';
+
+export interface ChatMessageView {
+  /** Server-assigned order inside the room (1, 2, 3, …). */
+  seq: number;
+  kind: ChatMessageKind;
+  /** Sender's nickname; null for the AI manager bot. */
+  sender: string | null;
+  /** Sent by the viewer. */
+  mine: boolean;
+  body: string;
+  /** Source labels shown with the message, e.g. "준비된 문장", "샘플 기상정보". */
+  labels: string[];
+  createdAt: string;
+}
+
+/** The header summary of a room: 종목, 일시, 장소 or 온라인, 인원, 예치 상태. */
+export interface ChatRoomSummary {
+  id: string;
+  category: CategoryId;
+  meetingStatus: MeetingStatus;
+  startsAt: string;
+  endsAt: string;
+  /** Null for an online meeting. */
+  venue: { name: string; district: DistrictId } | null;
+  memberCount: number;
+  escrow: { amount: number; held: boolean };
+}
+
+export interface ChatRoomListItem extends ChatRoomSummary {
+  lastMessage: ChatMessageView | null;
+  unread: number;
+}
+
+export interface ChatRoomsResponse {
+  /** Most recent activity first. */
+  rooms: ChatRoomListItem[];
+}
+
+export interface ChatRoomResponse {
+  room: ChatRoomSummary;
+  members: ChatMemberView[];
+  /** The whole history, oldest first. */
+  messages: ChatMessageView[];
+  lastReadSeq: number;
+}
+
+export interface ChatMembersResponse {
+  members: ChatMemberView[];
+}
+
+export interface ChatMessagesResponse {
+  messages: ChatMessageView[];
+}
+
+export interface ChatMessageResponse {
+  message: ChatMessageView;
+}
+
+export interface ChatReadResponse {
+  lastReadSeq: number;
+}
+
+/** One in-app notification (앱 안 알림, standing in for push). `type` is open: later tasks add event types. */
+export interface NotificationView {
+  id: number;
+  type: string;
+  title: string;
+  body: string;
+  /** In-app path to open, e.g. "/chat/m1". */
+  link: string | null;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface NotificationsResponse {
+  /** Newest first. */
+  notifications: NotificationView[];
+  unread: number;
+}
+
+/** Frames the browser sends over the WebSocket at /api/ws. */
+export type ClientFrame =
+  /** Join a room's live feed; the reply carries every message after `afterSeq` (missed while away). */
+  | { type: 'subscribe'; roomId: string; afterSeq: number }
+  | { type: 'unsubscribe'; roomId: string };
+
+/** Frames the server pushes over the WebSocket. */
+export type ServerFrame =
+  | { type: 'subscribed'; roomId: string; messages: ChatMessageView[] }
+  | { type: 'subscribe_denied'; roomId: string; code: string; message: string }
+  | { type: 'message'; roomId: string; message: ChatMessageView }
+  | { type: 'notification'; notification: NotificationView; unread: number }
+  | { type: 'error'; code: string; message: string };

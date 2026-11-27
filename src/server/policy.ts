@@ -14,6 +14,19 @@ export const POLICY = {
   /** Effective manner rating of a user with no ratings. */
   newUserMannerRating: 3.0,
 
+  /** Members-only chat (FR-06, FR-07). */
+  chat: {
+    /** Longest accepted chat message, in characters. */
+    maxMessageLength: 1000,
+    /** Alternative venues the AI manager lists next to the assigned one. */
+    venueAlternatives: 2,
+  },
+  /** In-app notifications (앱 안 알림, standing in for push). */
+  notifications: {
+    /** Newest notifications returned by the 알림함 list. */
+    listLimit: 50,
+  },
+
   /** Matching engine settings (FR-04, FR-05). */
   matching: {
     /** Meeting duration per category; a common window must be at least this long. */

@@ -2,6 +2,7 @@
 // a bottom tab bar below 768 px and a side navigation from 768 px up (see styles.css).
 import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '../session.tsx';
+import { useRealtime } from '../realtime.tsx';
 import { Button, DemoBadge, Notice } from './ui.tsx';
 
 const TABS = [
@@ -22,6 +23,7 @@ function TabIcon({ path }: { path: string }) {
 
 export function AppShell() {
   const { state, refresh } = useSession();
+  const { unread } = useRealtime();
   const signedIn = state.status === 'ready' && state.session !== null;
   const demoMode = state.status === 'ready' && state.demoMode;
 
@@ -33,6 +35,9 @@ export function AppShell() {
         </Link>
         <DemoBadge />
         <span className="topbar-spacer" />
+        {signedIn && <Link to="/notifications" className="topbar-link notification-bell" aria-label={`알림함, 읽지 않은 알림 ${unread}개`}>
+          알림 {unread > 0 && <span className="count-badge">{unread}</span>}
+        </Link>}
         {demoMode && (
           <Link to="/demo" className="topbar-link">
             데모 패널

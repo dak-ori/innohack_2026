@@ -49,6 +49,7 @@ server.listen(config.port, config.host, () => {
 });
 
 const shutdown = () => {
+  app.realtime.closeAll();
   server.close();
   server.closeAllConnections();
   app.db.close();

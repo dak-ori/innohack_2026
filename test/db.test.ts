@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import type { HealthResponse } from '../src/shared/api.ts';
 import { FIXED_DEMO_EPOCH, createIsolatedContext } from '../src/server/context.ts';
-import { openDatabase, tableNames, transaction } from '../src/server/db.ts';
+import { afterCommit, openDatabase, tableNames, transaction } from '../src/server/db.ts';
 import { startTestServer } from './helpers.ts';
 
 const countState = (db: ReturnType<typeof openDatabase>) =>
@@ -24,7 +24,48 @@ test('schema is applied automatically when the database opens', () => {
     'meetings',
     'match_requests',
     'meeting_members',
+    'chat_rooms',
+    'chat_room_members',
+    'chat_messages',
+    'notifications',
   ]);
+  db.close();
+});
+
+test('afterCommit runs once the outermost transaction commits, and never after a rollback', () => {
+  const db = openDatabase(':memory:');
+  const ran: string[] = [];
+  afterCommit(db, () => ran.push('outside'));
+  assert.deepEqual(ran, ['outside'], 'outside a transaction it runs at once');
+
+  transaction(db, () => {
+    afterCommit(db, () => ran.push('outer'));
+    transaction(db, () => afterCommit(db, () => ran.push('nested')));
+    assert.deepEqual(ran, ['outside'], 'nothing runs before the commit');
+  });
+  assert.deepEqual(ran, ['outside', 'outer', 'nested']);
+
+  ran.length = 0;
+  transaction(db, () => {
+    afterCommit(db, () => ran.push('kept'));
+    assert.throws(() =>
+      transaction(db, () => {
+        afterCommit(db, () => ran.push('rolled back savepoint'));
+        throw new Error('inner failure');
+      }),
+    );
+  });
+  assert.deepEqual(ran, ['kept'], 'a rolled-back savepoint discards its callbacks');
+
+  ran.length = 0;
+  assert.throws(() =>
+    transaction(db, () => {
+      afterCommit(db, () => ran.push('rolled back'));
+      throw new Error('outer failure');
+    }),
+  );
+  transaction(db, () => undefined);
+  assert.deepEqual(ran, [], 'a rolled-back transaction discards its callbacks for good');
   db.close();
 });
 

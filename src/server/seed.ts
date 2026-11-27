@@ -14,6 +14,7 @@ import type { AppContext } from './context.ts';
 import type { Db } from './db.ts';
 import { topup } from './services/ledger.ts';
 import { consentSnapshot, insertRequest, matchDefaults, validateConditions } from './services/match-requests.ts';
+import { prng } from './prng.ts';
 import { insertSeedPlaces } from './seed-places.ts';
 
 export interface SeedUser {
@@ -84,18 +85,6 @@ const DISTRICT_POOL: readonly DistrictId[] = [
   'gyeongnam-changwon', 'gyeongnam-gimhae', 'gyeongnam-yangsan', 'gyeongnam-jinju', 'gyeongnam-geoje',
   'gyeongnam-tongyeong', 'gyeongnam-miryang',
 ];
-
-/** mulberry32: small deterministic PRNG so the seed is reproducible. */
-function prng(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function pick<T>(list: readonly T[], index: number): T {
   const item = list[index % list.length];

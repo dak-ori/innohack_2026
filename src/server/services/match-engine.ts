@@ -149,33 +149,45 @@ function genderBalanced(members: readonly Candidate[]): boolean {
   return Math.abs(women - (members.length - women)) <= 1;
 }
 
-function offlineLimits(m: Candidate): { departure: DistrictId; maxTravel: number; maxCost: number } {
+/** The fields of a request that decide which venues it can reach. */
+export type VenueLimits = Pick<Candidate, 'requestId' | 'category' | 'departure' | 'maxTravelMinutes' | 'maxExtraCostKrw'>;
+
+function offlineLimits(m: VenueLimits): { departure: DistrictId; maxTravel: number; maxCost: number } {
   if (m.departure === null || m.maxTravelMinutes === null || m.maxExtraCostKrw === null) {
     throw new Error(`offline request ${m.requestId} has no departure, travel range or cost cap`);
   }
   return { departure: m.departure, maxTravel: m.maxTravelMinutes, maxCost: m.maxExtraCostKrw };
 }
 
+export interface RankedVenue {
+  venue: Venue;
+  /** 샘플 이동시간 of each member, aligned with the members. */
+  travel: number[];
+  /** The longest of them. */
+  worst: number;
+}
+
 /**
- * The feasible sample venue with the smallest worst-case member travel time (ties: lower cost,
- * then name), or null when none lies inside every member's travel range and cost cap.
+ * Every feasible sample venue (inside every member's travel range and cost cap), best first:
+ * smallest worst-case member travel time, then lower cost, then name.
  */
-function chooseVenue(members: readonly Candidate[], ctx: EngineContext, relax: Relax): { venue: Venue; travel: number[] } | null {
+export function rankVenues(members: readonly VenueLimits[], ctx: Pick<EngineContext, 'venues' | 'travel'>, relax: Relax = STRICT): RankedVenue[] {
   const limits = members.map(offlineLimits);
-  let best: { venue: Venue; travel: number[]; worst: number } | null = null;
+  const ranked: RankedVenue[] = [];
   for (const venue of ctx.venues) {
     if (venue.category !== members[0]?.category) continue;
     const travel = limits.map((l) => ctx.travel(l.departure, venue.district));
     if (!relax.has('travel') && limits.some((l, i) => (travel[i] as number) > l.maxTravel)) continue;
     if (!relax.has('cost') && limits.some((l) => venue.costKrw > l.maxCost)) continue;
-    const worst = Math.max(...travel);
-    const better =
-      !best ||
-      worst < best.worst ||
-      (worst === best.worst && (venue.costKrw < best.venue.costKrw || (venue.costKrw === best.venue.costKrw && venue.name < best.venue.name)));
-    if (better) best = { venue, travel, worst };
+    ranked.push({ venue, travel, worst: Math.max(...travel) });
   }
-  return best && { venue: best.venue, travel: best.travel };
+  return ranked.sort((a, b) => a.worst - b.worst || a.venue.costKrw - b.venue.costKrw || (a.venue.name < b.venue.name ? -1 : a.venue.name > b.venue.name ? 1 : 0));
+}
+
+/** The best feasible venue (see `rankVenues`), or null when none lies inside every member's limits. */
+function chooseVenue(members: readonly Candidate[], ctx: EngineContext, relax: Relax): { venue: Venue; travel: number[] } | null {
+  const best = rankVenues(members, ctx, relax)[0];
+  return best ? { venue: best.venue, travel: best.travel } : null;
 }
 
 // ---------- Score ----------

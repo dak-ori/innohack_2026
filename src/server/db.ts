@@ -171,6 +171,53 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX meeting_members_request ON meeting_members(request_id);
   `,
+  // t04-chat: one members-only chat room per confirmed meeting, its messages and in-app notifications.
+  `
+  -- The room id is its meeting's id: exactly one room per confirmed meeting.
+  CREATE TABLE chat_rooms (
+    id TEXT PRIMARY KEY REFERENCES meetings(id),
+    created_at TEXT NOT NULL
+  );
+
+  -- The confirmed members; last_read_seq drives the unread count.
+  CREATE TABLE chat_room_members (
+    room_id TEXT NOT NULL REFERENCES chat_rooms(id),
+    user_id TEXT NOT NULL REFERENCES users(id),
+    last_read_seq INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (room_id, user_id)
+  );
+  CREATE INDEX chat_room_members_user ON chat_room_members(user_id);
+
+  -- seq is the server-assigned order inside a room. Bot messages have no sender and a bot_key
+  -- (one per bot message kind), so a retried bot job never posts the same message twice.
+  CREATE TABLE chat_messages (
+    id INTEGER PRIMARY KEY,
+    room_id TEXT NOT NULL REFERENCES chat_rooms(id),
+    seq INTEGER NOT NULL,
+    sender_id TEXT REFERENCES users(id),
+    bot_key TEXT,
+    body TEXT NOT NULL,
+    -- JSON array of the source labels shown with the message (bot messages).
+    labels TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (room_id, seq),
+    UNIQUE (room_id, bot_key),
+    CHECK ((sender_id IS NULL) = (bot_key IS NOT NULL))
+  );
+
+  -- In-app notifications (앱 안 알림, standing in for push). type is open: later tasks add event types.
+  CREATE TABLE notifications (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    link TEXT,
+    created_at TEXT NOT NULL,
+    read_at TEXT
+  );
+  CREATE INDEX notifications_user ON notifications(user_id, id);
+  `,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */
@@ -200,6 +247,37 @@ function migrate(db: Db): void {
 
 let savepointCounter = 0;
 
+/** Callbacks registered inside the open transaction, run once it commits. */
+const commitCallbacks = new WeakMap<Db, (() => void)[]>();
+
+/**
+ * Runs `fn` once the current transaction commits, or now when none is open. A rollback (of the
+ * whole transaction or of the savepoint the call was made in) discards it. Use it for effects
+ * outside the database — live pushes, queued jobs — so they never announce uncommitted data.
+ */
+export function afterCommit(db: Db, fn: () => void): void {
+  if (!db.isTransaction) {
+    fn();
+    return;
+  }
+  const pending = commitCallbacks.get(db);
+  if (pending) pending.push(fn);
+  else commitCallbacks.set(db, [fn]);
+}
+
+function runCommitCallbacks(db: Db): void {
+  const pending = commitCallbacks.get(db) ?? [];
+  commitCallbacks.delete(db);
+  for (const fn of pending) {
+    try {
+      fn();
+    } catch (error) {
+      // The data is committed; a failed side effect must not turn the commit into an error.
+      console.error('after-commit callback failed', error);
+    }
+  }
+}
+
 /**
  * Runs `fn` atomically: every write inside commits together, or none does if it throws.
  * Nested calls become savepoints, so a service that uses a transaction can be called from
@@ -209,6 +287,7 @@ let savepointCounter = 0;
 export function transaction<T>(db: Db, fn: () => T): T {
   const nested = db.isTransaction;
   const savepoint = `sp_${++savepointCounter}`;
+  const callbacksBefore = commitCallbacks.get(db)?.length ?? 0;
   db.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
   try {
     const result = fn();
@@ -216,8 +295,10 @@ export function transaction<T>(db: Db, fn: () => T): T {
       throw new TypeError('transaction() callback must be synchronous');
     }
     db.exec(nested ? `RELEASE ${savepoint}` : 'COMMIT');
+    if (!nested) runCommitCallbacks(db);
     return result;
   } catch (error) {
+    commitCallbacks.get(db)?.splice(callbacksBefore);
     // SQLite may already have rolled back on its own (e.g. disk full); then there is nothing to undo.
     if (db.isTransaction) {
       try {

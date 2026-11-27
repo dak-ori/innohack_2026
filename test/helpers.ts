@@ -24,6 +24,7 @@ export async function startTestServer(options: { demoMode?: boolean; host?: stri
     port,
     client: () => new TestClient(`http://127.0.0.1:${port}`),
     close: async () => {
+      app.realtime.closeAll();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await app.jobs.idle();
@@ -63,9 +64,20 @@ export class TestClient {
     return { status: response.status, body: (await response.json()) as T, headers: response.headers };
   }
 
+  /** The session cookie as a request header value (for the WebSocket handshake). */
+  get cookieHeader(): string | undefined {
+    return this.cookie;
+  }
+
   get = <T = unknown>(path: string) => this.request<T>('GET', path);
   post = <T = unknown>(path: string, body?: unknown) => this.request<T>('POST', path, body);
   put = <T = unknown>(path: string, body?: unknown) => this.request<T>('PUT', path, body);
+
+  /** Logs in as any user through the demo control panel's user switch (demo mode on). */
+  async switchUser(userId: string): Promise<void> {
+    const response = await this.post('/api/demo/switch-user', { userId });
+    if (response.status !== 200) throw new Error(`switch failed: ${response.status} ${JSON.stringify(response.body)}`);
+  }
 
   /** Mock-login as a featured persona. */
   async login(userId = 'u01', provider = 'kakao'): Promise<void> {

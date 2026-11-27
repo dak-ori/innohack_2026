@@ -33,9 +33,9 @@ import { forbidden, HttpError, notFound, validationError } from '../http/errors.
 import { POLICY } from '../policy.ts';
 import { getBalances } from './ledger.ts';
 import { diagnose, suggestChanges, type Candidate, type ConditionChange } from './match-engine.ts';
-import { ageOf, engineContext, loadWaitingPool, matchingPending, parseConditions, scheduleMatching } from './matching.ts';
+import { engineContext, loadWaitingPool, matchingPending, parseConditions, scheduleMatching } from './matching.ts';
 import { findVenue } from './places.ts';
-import { getUser } from './users.ts';
+import { ageOf, getUser } from './users.ts';
 
 const LIMITS = POLICY.matching.limits;
 const MINUTE = 60_000;

@@ -44,8 +44,10 @@ export function findSession(app: AppContext, sessionId: string): Session | null 
   return row ? { id: row.id, userId: row.user_id, provider: row.provider } : null;
 }
 
+/** Ends a session; its open WebSockets are closed too. */
 export function deleteSession(app: AppContext, sessionId: string): void {
   app.db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+  app.realtime.closeSession(sessionId);
 }
 
 export const sessionResponse = (app: AppContext, session: Session): SessionResponse => ({
