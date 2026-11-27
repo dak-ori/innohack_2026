@@ -494,8 +494,9 @@ a {
   gap: 8px;
 }
 
+/* 220px basis: a datetime-local input needs about 200px; narrower cards wrap the button below. */
 .inline-form .field {
-  flex: 1 1 160px;
+  flex: 1 1 220px;
 }
 
 .notice {

@@ -63,6 +63,22 @@ test('a nested transaction rolls back only its own writes; an outer failure roll
   db.close();
 });
 
+test('the original error survives when SQLite has already ended the transaction', () => {
+  const db = openDatabase(':memory:');
+  assert.throws(
+    () =>
+      transaction(db, () => {
+        db.prepare("INSERT INTO app_state (key, value) VALUES ('a', '1')").run();
+        db.exec('ROLLBACK'); // stands in for SQLite aborting the transaction itself
+        throw new Error('original cause');
+      }),
+    /original cause/,
+  );
+  assert.equal(countState(db), 0);
+  assert.equal(db.isTransaction, false);
+  db.close();
+});
+
 test('an async transaction callback is refused and rolled back', () => {
   const db = openDatabase(':memory:');
   assert.throws(

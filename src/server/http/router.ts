@@ -62,7 +62,15 @@ export function ensureSelf(c: UserContext, userId: string): void {
 
 const MAX_BODY_BYTES = 64 * 1024;
 
+/**
+ * Every non-GET request must declare `Content-Type: application/json`, even without a body.
+ * A cross-site page cannot send that header without a CORS preflight, which this server never
+ * approves — so forms, no-cors fetches and empty cross-site POSTs (e.g. to /api/demo/reset) are refused.
+ */
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
+    throw new HttpError(415, 'unsupported_media_type', 'JSON 형식(Content-Type: application/json)으로 요청해 주세요.');
+  }
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -72,10 +80,6 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     chunks.push(buffer);
   }
   if (size === 0) return undefined;
-  if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
-    // Also blocks cross-site HTML form posts, which cannot send application/json.
-    throw new HttpError(415, 'unsupported_media_type', 'JSON 형식으로 요청해 주세요.');
-  }
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {

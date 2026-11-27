@@ -48,7 +48,7 @@ export class TestClient {
   async request<T = unknown>(method: string, path: string, body?: unknown): Promise<TestResponse<T>> {
     const headers: Record<string, string> = {};
     if (this.cookie) headers.cookie = this.cookie;
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (method !== 'GET') headers['content-type'] = 'application/json';
     const response = await fetch(this.base + path, {
       method,
       headers,

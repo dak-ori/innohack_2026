@@ -107,6 +107,18 @@ test('profile validation errors are reported per field in Korean and change noth
   assert.equal(row.nickname, '공부하는서연');
 });
 
+test('a body-less POST without Content-Type: application/json is refused (cross-site protection)', async () => {
+  const client = server.client();
+  await client.post('/api/demo/clock/advance', { minutes: 60 });
+  for (const headers of [{}, { 'content-type': 'text/plain' }]) {
+    const res = await fetch(`${client.base}/api/demo/reset`, { method: 'POST', headers });
+    assert.equal(res.status, 415);
+  }
+  assert.equal(server.app.clock.offsetMs(), 3_600_000, 'reset did not run');
+  await client.post('/api/demo/reset');
+  assert.equal(server.app.clock.offsetMs(), 0);
+});
+
 test('write requests must be JSON', async () => {
   const client = server.client();
   await client.login('u06');

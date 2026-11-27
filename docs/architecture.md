@@ -63,7 +63,7 @@ Errors: throw `HttpError` (or the helpers `unauthenticated`, `forbidden`, `notFo
    - `demoRoute(method, path, handler)` — control-panel/operator endpoints; the router answers **403 `demo_mode_off`** when `DEMO_MODE` is off.
 2. Inside a `userRoute`, enforce ownership: a user reads and changes only their own resources. For a path like `/api/users/:id/...` call `ensureSelf(c, c.params.id)` (403). For resources owned through other tables (a request, a chat room) check membership in the service and throw `forbidden()`.
 3. Register the list in `src/server/routes/index.ts`.
-4. Bodies: JSON only (other content types get 415, which also blocks cross-site form posts), max 64 KB. The handler gets `c.body: unknown`; pass it to the service for validation.
+4. Every non-GET request must send `Content-Type: application/json`, even with no body (otherwise 415). A cross-site page cannot send that header without a CORS preflight, which the server never approves, so this blocks cross-site form posts and empty cross-site POSTs; `api()` in the client always sends it. Bodies are max 64 KB. The handler gets `c.body: unknown`; pass it to the service for validation.
 5. Return a JSON-serializable value (200). Add its shape to `src/shared/api.ts` when the client uses it.
 6. Test 401, 403 and the happy path over HTTP (see Tests).
 

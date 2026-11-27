@@ -1,6 +1,6 @@
 // FR-01 profile: 닉네임, 출생연도, 성별, 주 활동 권역, 구·군. Validation messages come from the server.
 import { useState, type FormEvent } from 'react';
-import { districtsOf, GENDERS, providerLabel, REGIONS, type DistrictId, type Gender, type RegionId } from '../../shared/domain.ts';
+import { districtsOf, GENDERS, NICKNAME_MAX, providerLabel, REGIONS, type DistrictId, type Gender, type RegionId } from '../../shared/domain.ts';
 import type { UserProfile } from '../../shared/api.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { Button, Card, Field, Notice, PageHeader, SourceLabel } from '../components/ui.tsx';
@@ -80,7 +80,7 @@ export function ProfileScreen() {
             <input
               id="profile-nickname"
               value={form.nickname}
-              maxLength={20}
+              maxLength={NICKNAME_MAX}
               autoComplete="nickname"
               onChange={(e) => update('nickname', e.target.value)}
               {...invalid('nickname')}

@@ -95,8 +95,15 @@ export function transaction<T>(db: Db, fn: () => T): T {
     db.exec(nested ? `RELEASE ${savepoint}` : 'COMMIT');
     return result;
   } catch (error) {
-    db.exec(nested ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK');
-    throw error;
+    // SQLite may already have rolled back on its own (e.g. disk full); then there is nothing to undo.
+    if (db.isTransaction) {
+      try {
+        db.exec(nested ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK');
+      } catch (rollbackError) {
+        console.error('transaction rollback failed', rollbackError);
+      }
+    }
+    throw error; // always the original cause
   }
 }
 

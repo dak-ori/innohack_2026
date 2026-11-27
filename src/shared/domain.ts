@@ -80,6 +80,10 @@ export const LOGIN_PROVIDERS = [
 
 export type LoginProvider = (typeof LOGIN_PROVIDERS)[number]['id'];
 
+/** Profile nickname length limits (characters). */
+export const NICKNAME_MIN = 2;
+export const NICKNAME_MAX = 12;
+
 export const SKILL_LEVELS = [1, 2, 3, 4] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
 

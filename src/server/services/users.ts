@@ -4,6 +4,8 @@ import {
   isDistrictId,
   isGender,
   isRegionId,
+  NICKNAME_MAX,
+  NICKNAME_MIN,
   type CategoryId,
   type DistrictId,
   type Gender,
@@ -85,8 +87,6 @@ export function listUsers(app: AppContext, options: { featuredOnly?: boolean } =
   return rows.map((row) => toProfile(row, byUser.get(row.id) ?? []));
 }
 
-export const NICKNAME_MIN = 2;
-export const NICKNAME_MAX = 12;
 export const BIRTH_YEAR_MIN = 1940;
 /** Youngest allowed age, counted in years of the current demo year. */
 export const MIN_AGE = 14;
