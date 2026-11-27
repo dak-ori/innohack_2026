@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell.tsx';
 import { RealtimeProvider } from './realtime.tsx';
+import { MeetingScreen } from './screens/MeetingScreen.tsx';
 import { ChatListScreen } from './screens/ChatListScreen.tsx';
 import { ChatRoomScreen } from './screens/ChatRoomScreen.tsx';
 import { NotificationsScreen } from './screens/NotificationsScreen.tsx';
@@ -40,6 +41,7 @@ export function App() {
               <Route path="/chat" element={<ChatListScreen />} />
               <Route path="/chat/:roomId" element={<ChatRoomScreen />} />
               <Route path="/notifications" element={<NotificationsScreen />} />
+              <Route path="/meetings/:meetingId" element={<MeetingScreen />} />
               <Route path="/wallet" element={<WalletScreen />} />
               <Route path="/profile" element={<ProfileScreen />} />
             </Route>

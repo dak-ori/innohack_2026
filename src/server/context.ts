@@ -6,6 +6,7 @@ import { JobQueue } from './jobs.ts';
 import { RealtimeHub } from './realtime.ts';
 import { preparedSentences, type BotWriter } from './services/bot-sentences.ts';
 import { ensureSeeded } from './services/demo.ts';
+import { initializeAttendance } from './services/attendance.ts';
 
 export interface AppContext {
   db: Db;
@@ -39,6 +40,7 @@ export function createAppContext(options: ContextOptions): AppContext {
     botWriter: preparedSentences,
   };
   ensureSeeded(app);
+  for (const row of db.prepare('SELECT id FROM chat_rooms').all() as { id: string }[]) initializeAttendance(app, row.id);
   return app;
 }
 

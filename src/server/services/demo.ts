@@ -5,6 +5,7 @@ import type { AppContext } from '../context.ts';
 import { PRESERVED_ON_RESET, tableNames, transaction } from '../db.ts';
 import { validationError } from '../http/errors.ts';
 import { insertSeed, insertSeedPool } from '../seed.ts';
+import { closeAttendance } from './attendance.ts';
 
 /**
  * Restores exactly the seed state in one transaction: clears every table except
@@ -45,6 +46,7 @@ export function advanceClock(app: AppContext, input: unknown): ClockState {
     throw validationError({ minutes: `1분에서 ${MAX_ADVANCE_MINUTES.toLocaleString('ko-KR')}분(30일) 사이로 입력해 주세요.` });
   }
   app.clock.advance(minutes * 60_000);
+  closeAttendance(app);
   return clockState(app);
 }
 
@@ -55,5 +57,6 @@ export function setClock(app: AppContext, input: unknown): ClockState {
     throw validationError({ at: '올바른 날짜와 시각을 입력해 주세요.' });
   }
   app.clock.set(target);
+  closeAttendance(app);
   return clockState(app);
 }

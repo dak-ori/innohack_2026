@@ -11,7 +11,7 @@ import { useRealtime, useServerFrames } from '../realtime.tsx';
 import { senderName } from './chat-text.ts';
 
 export function ChatListScreen() {
-  const { subscribeRoom } = useRealtime();
+  const { subscribeRoom, connected } = useRealtime();
   const [rooms, setRooms] = useState<ChatRoomListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastSeq = useRef(new Map<string, number>());
@@ -29,7 +29,7 @@ export function ChatListScreen() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, connected]);
 
   const roomIds = rooms?.map((r) => r.id).join(',') ?? '';
   useEffect(() => {

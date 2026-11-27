@@ -13,6 +13,8 @@ export const POLICY = {
   noShowPenaltyPoints: 0.5,
   /** Effective manner rating of a user with no ratings. */
   newUserMannerRating: 3.0,
+  attendance: { beforeMinutes: 30, afterMinutes: 15, radiusMeters: 200, onlineFraction: 0.5 },
+  confirmationHours: 24,
 
   /** Members-only chat (FR-06, FR-07). */
   chat: {

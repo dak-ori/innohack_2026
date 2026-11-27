@@ -8,5 +8,6 @@ import { matchRoutes } from './match.ts';
 import { notificationRoutes } from './notifications.ts';
 import { profileRoutes } from './profile.ts';
 import { walletRoutes } from './wallet.ts';
+import { attendanceRoutes } from './attendance.ts';
 
-export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...demoRoutes];
+export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...demoRoutes];

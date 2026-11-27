@@ -28,6 +28,10 @@ test('schema is applied automatically when the database opens', () => {
     'chat_room_members',
     'chat_messages',
     'notifications',
+    'meeting_checkin',
+    'attendance',
+    'attendance_attempts',
+    'online_intervals',
   ]);
   db.close();
 });

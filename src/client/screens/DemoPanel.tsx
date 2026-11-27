@@ -6,6 +6,7 @@ import { formatSeoulDateTime } from '../../shared/time.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { Button, Card, Chip, Field, Notice, PageHeader, SourceLabel } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
+import { DemoAttendance } from './DemoAttendance.tsx';
 
 const QUICK_ADVANCE = [
   { label: '+15분', minutes: 15 },
@@ -155,6 +156,7 @@ export function DemoPanel() {
   return (
     <div className="screen">
       <PageHeader title="데모 패널" description="시연 진행용 도구입니다. 실제 서비스에는 없는 화면입니다." />
+      <DemoAttendance />
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       <div className="grid">
         <Card title="시간 넘기기">

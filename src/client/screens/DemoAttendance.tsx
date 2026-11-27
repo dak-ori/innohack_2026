@@ -1,0 +1,29 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import type { MeetingAttendance } from '../../shared/attendance.ts';
+import { attendanceLabel } from '../../shared/attendance.ts';
+import type { CategoryId } from '../../shared/domain.ts';
+import { categoryLabel } from '../../shared/domain.ts';
+import { api, errorMessage } from '../api.ts';
+import { Button, Card, Field, Notice, SourceLabel } from '../components/ui.tsx';
+
+type DemoData={code:string;qr:string;venue:MeetingAttendance['venue'];members:(MeetingAttendance&{userId:string})[]};
+export function DemoAttendance(){
+ const [meetings,setMeetings]=useState<{id:string;category:CategoryId;status:string}[]>([]),[id,setId]=useState(''),[data,setData]=useState<DemoData|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const load=useCallback(async()=>{try{const list=await api<{meetings:typeof meetings}>('GET','/api/demo/meetings');setMeetings(list.meetings);if(id)setData(await api<DemoData>('GET',`/api/demo/meetings/${id}/attendance`));setError('');}catch(e){setError(errorMessage(e));}},[id]);
+ useEffect(()=>{void load();},[load]);
+ async function action(path:string,body:unknown){setBusy(true);try{await api('POST',`/api/demo/meetings/${id}/${path}`,body);await load();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
+ return <Card title="모임 출석 도구" actions={<Button variant="secondary" onClick={()=>void load()}>새로고침</Button>}>
+  <SourceLabel>모의 출석 기록</SourceLabel>
+  {error&&<Notice tone="error"><p>{error}</p></Notice>}
+  <Field label="모임 선택" htmlFor="demo-meeting"><select id="demo-meeting" value={id} onChange={e=>{setId(e.target.value);setData(null);}}><option value="">모임을 선택하세요</option>{meetings.map(m=><option key={m.id} value={m.id}>{categoryLabel(m.category)} · {m.id} · {m.status}</option>)}</select></Field>
+  {meetings.length===0&&<p>먼저 매칭을 확정해 주세요.</p>}
+  {data&&<>
+    <Link to={`/meetings/${id}`}>내 모임 화면</Link>
+    {data.venue&&<><img className="venue-qr" src={data.qr} alt="현장 출석 확인 QR 코드"/><p>현장 코드: <code>{data.code}</code></p></>}
+    <div className="button-row">{([['open','체크인 시작'],['start','모임 시작'],['close','체크인 종료 후'],['end','모임 종료 후']] as const).map(([target,label])=><Button key={target} disabled={busy} variant="secondary" onClick={()=>void action('clock',{target})}>{label}</Button>)}</div>
+    <ul>{data.members.map(m=><li key={m.userId}><p>{m.members.find(u=>u.userId===m.userId)?.nickname} · {attendanceLabel(m.own.status)}</p>{data.venue&&<Button disabled={busy||m.own.status!=='pending'} variant="secondary" onClick={()=>void action('verify',{userId:m.userId})}>가상 멤버 출석 확인</Button>}</li>)}</ul>
+    <p className="small muted">가상 멤버 확인도 체크인 시간에만 가능합니다. 온라인 모임은 사용자 전환 후 세션에 입장하고 시간을 넘겨 주세요.</p>
+  </>}
+ </Card>;
+}

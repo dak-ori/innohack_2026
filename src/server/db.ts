@@ -218,6 +218,43 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX notifications_user ON notifications(user_id, id);
   `,
+  `
+  CREATE TABLE meeting_checkin (
+    meeting_id TEXT PRIMARY KEY REFERENCES meetings(id),
+    code TEXT NOT NULL
+  );
+  CREATE TABLE attendance (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id),
+    user_id TEXT NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','verified','unverified','objection_pending','no_show','cancelled')),
+    location_ok INTEGER NOT NULL DEFAULT 0,
+    code_ok INTEGER NOT NULL DEFAULT 0,
+    mock INTEGER NOT NULL DEFAULT 0,
+    returned INTEGER NOT NULL DEFAULT 0,
+    verified_at TEXT,
+    PRIMARY KEY(meeting_id,user_id)
+  );
+  CREATE TABLE attendance_attempts (
+    id INTEGER PRIMARY KEY,
+    meeting_id TEXT NOT NULL REFERENCES meetings(id),
+    user_id TEXT NOT NULL REFERENCES users(id),
+    factor TEXT NOT NULL,
+    result TEXT NOT NULL,
+    source TEXT NOT NULL,
+    lat REAL,
+    lng REAL,
+    distance REAL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE online_intervals (
+    id INTEGER PRIMARY KEY,
+    meeting_id TEXT NOT NULL REFERENCES meetings(id),
+    user_id TEXT NOT NULL REFERENCES users(id),
+    joined_at TEXT NOT NULL,
+    left_at TEXT
+  );
+  CREATE UNIQUE INDEX online_open ON online_intervals(meeting_id,user_id) WHERE left_at IS NULL;
+  `,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */

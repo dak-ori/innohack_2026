@@ -163,6 +163,7 @@ export function ChatRoomScreen() {
   return (
     <div className="chat-room">
       <header className="chat-head">
+        <Link to={`/meetings/${roomId}`} className="btn btn-secondary">모임 · 출석 확인</Link>
         <div className="chat-head-title">
           <Link to="/chat" className="btn btn-ghost chat-back" aria-label="채팅 목록으로">
             ‹ 목록

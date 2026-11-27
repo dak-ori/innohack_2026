@@ -22,7 +22,7 @@ export interface CameraQrScannerProps {
   /** Current venue code. */
   value: string;
   /** Called with typed text and with a scanned code. */
-  onChange: (code: string) => void;
+  onChange: (code: string, source?: 'camera' | 'typed') => void;
   /** Optional: every scan state change, for an integration status row. */
   onStatusChange?: (state: QrScanState) => void;
   /** Korean validation message for the code (for example from the check-in API). */
@@ -38,7 +38,7 @@ export function CameraQrScanner({ value, onChange, onStatusChange, error }: Came
   const handleState = useEffectEvent((next: QrScanState) => {
     setScan(next);
     onStatusChange?.(next);
-    if (next.status === 'detected') onChange(next.code);
+    if (next.status === 'detected') onChange(next.code, 'camera');
   });
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export function CameraQrScanner({ value, onChange, onStatusChange, error }: Came
           id={inputId}
           type="text"
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => onChange(event.target.value, 'typed')}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}

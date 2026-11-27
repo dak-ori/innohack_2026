@@ -19,6 +19,7 @@ import { forbidden, notFound, validationError } from '../http/errors.ts';
 import { POLICY } from '../policy.ts';
 import type { RealtimeConnection } from '../realtime.ts';
 import { notify } from './notifications.ts';
+import { initializeAttendance } from './attendance.ts';
 import { ageOf } from './users.ts';
 
 export interface MessageRow {
@@ -60,6 +61,7 @@ export function createRoom(app: AppContext, meetingId: string): void {
     if (!meeting) throw new Error(`meeting ${meetingId} does not exist`);
     if (meeting.status !== 'confirmed') throw new Error(`only a confirmed meeting gets a chat room (${meetingId} is ${meeting.status})`);
     app.db.prepare('INSERT INTO chat_rooms (id, created_at) VALUES (?, ?)').run(meetingId, app.clock.now().toISOString());
+    initializeAttendance(app, meetingId);
     const members = app.db.prepare('SELECT user_id FROM meeting_members WHERE meeting_id = ? ORDER BY request_id').all(meetingId) as {
       user_id: string;
     }[];

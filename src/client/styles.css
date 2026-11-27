@@ -1105,6 +1105,7 @@ a {
 }
 /* Chat: the message list owns scrolling; the composer stays in the viewport. */
 .notification-bell, .room-item-head, .chat-head-title, .msg-meta, .msg-labels { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.venue-qr { width: 240px; max-width: 100%; height: auto; }
 .count-badge { border-radius: var(--radius); padding: 2px 7px; background: var(--color-primary); color: var(--color-surface); font-size: .75rem; }
 .topbar { flex-wrap: wrap; }
 .room-list, .notification-list, .msg-list { list-style: none; padding: 0; margin: 0; }
