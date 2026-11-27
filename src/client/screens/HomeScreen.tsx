@@ -35,7 +35,7 @@ export function HomeScreen() {
           </div>
         </Card>
         <Card title="모임 찾기">
-          <p className="muted">조건 입력과 AI 그룹 매칭은 준비 중입니다.</p>
+          <p className="muted">종목·시간·인원·이동 범위를 입력하면 조건이 맞는 사람들과 그룹을 만들어 드립니다.</p>
           <Link to="/match" className="btn btn-primary btn-block">
             매칭 화면으로
           </Link>

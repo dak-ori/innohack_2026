@@ -4,12 +4,13 @@ import type { ClockState } from '../../shared/api.ts';
 import type { AppContext } from '../context.ts';
 import { PRESERVED_ON_RESET, tableNames, transaction } from '../db.ts';
 import { validationError } from '../http/errors.ts';
-import { insertSeed } from '../seed.ts';
+import { insertSeed, insertSeedPool } from '../seed.ts';
 
 /**
  * Restores exactly the seed state in one transaction: clears every table except
- * PRESERVED_ON_RESET (so tables added by later tasks are cleared too), inserts the seed,
- * drops sessions of users that no longer exist and returns the clock to real time.
+ * PRESERVED_ON_RESET (so tables added by later tasks are cleared too), returns the clock to real
+ * time, inserts the seed and the waiting pool (dated from the restored clock) and drops sessions
+ * of users that no longer exist.
  */
 export function resetDemo(app: AppContext): void {
   transaction(app.db, () => {
@@ -17,9 +18,10 @@ export function resetDemo(app: AppContext): void {
     for (const table of tableNames(app.db).reverse()) {
       if (!PRESERVED_ON_RESET.has(table)) app.db.exec(`DELETE FROM "${table}"`);
     }
-    insertSeed(app.db);
-    app.db.exec('DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)');
     app.clock.reset();
+    insertSeed(app.db);
+    insertSeedPool(app);
+    app.db.exec('DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)');
   });
 }
 

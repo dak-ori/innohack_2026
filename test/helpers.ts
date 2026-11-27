@@ -26,6 +26,7 @@ export async function startTestServer(options: { demoMode?: boolean; host?: stri
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await app.jobs.idle();
       app.db.close();
     },
   };

@@ -106,6 +106,71 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX refunds_user ON refunds(user_id, id);
   `,
+  // t03-matching: sample places, match requests (the queue) and meetings.
+  `
+  -- 샘플 시설: seeded venues of the offline categories.
+  CREATE TABLE venues (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('futsal', 'running', 'surfing', 'boardgame')),
+    district TEXT NOT NULL,
+    lat REAL NOT NULL,
+    lng REAL NOT NULL,
+    cost_krw INTEGER NOT NULL CHECK (cost_krw >= 0)
+  );
+
+  -- 샘플 이동시간: seeded, symmetric, every district pair (including a district with itself).
+  CREATE TABLE travel_times (
+    from_district TEXT NOT NULL,
+    to_district TEXT NOT NULL,
+    minutes INTEGER NOT NULL CHECK (minutes > 0),
+    PRIMARY KEY (from_district, to_district)
+  );
+
+  CREATE TABLE meetings (
+    id TEXT PRIMARY KEY,
+    category TEXT NOT NULL CHECK (category IN ('futsal', 'running', 'surfing', 'boardgame', 'online-study')),
+    status TEXT NOT NULL CHECK (status IN ('confirmed', 'escrow_failed', 'settled', 'cancelled')),
+    starts_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL,
+    venue_id TEXT REFERENCES venues(id),
+    escrow_amount INTEGER NOT NULL CHECK (escrow_amount > 0),
+    reasons TEXT NOT NULL,
+    -- For escrow_failed: JSON [{ userId, missing }] of the members whose escrow could not be held.
+    failure TEXT,
+    created_at TEXT NOT NULL,
+    CHECK ((status = 'escrow_failed') = (failure IS NOT NULL))
+  );
+
+  -- The matching queue. The integer id is the registration order and never changes.
+  CREATE TABLE match_requests (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    category TEXT NOT NULL CHECK (category IN ('futsal', 'running', 'surfing', 'boardgame', 'online-study')),
+    status TEXT NOT NULL CHECK (status IN ('waiting', 'matched', 'needs_charge', 'withdrawn')),
+    conditions TEXT NOT NULL,
+    consent TEXT NOT NULL,
+    meeting_id TEXT REFERENCES meetings(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK ((status = 'matched') = (meeting_id IS NOT NULL))
+  );
+  CREATE INDEX match_requests_user ON match_requests(user_id, id);
+  CREATE INDEX match_requests_status ON match_requests(status, id);
+
+  -- Members of every group the engine formed, including attempts whose escrow failed.
+  CREATE TABLE meeting_members (
+    meeting_id TEXT NOT NULL REFERENCES meetings(id),
+    user_id TEXT NOT NULL REFERENCES users(id),
+    request_id INTEGER NOT NULL REFERENCES match_requests(id),
+    skill INTEGER NOT NULL CHECK (skill BETWEEN 1 AND 4),
+    manner REAL NOT NULL,
+    travel_minutes INTEGER,
+    team INTEGER CHECK (team IN (1, 2)),
+    PRIMARY KEY (meeting_id, user_id)
+  );
+  CREATE INDEX meeting_members_request ON meeting_members(request_id);
+  `,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */

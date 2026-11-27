@@ -4,6 +4,7 @@ import { ComingSoon } from './components/ui.tsx';
 import { DemoPanel } from './screens/DemoPanel.tsx';
 import { HomeScreen } from './screens/HomeScreen.tsx';
 import { LoginScreen } from './screens/LoginScreen.tsx';
+import { MatchScreen } from './screens/MatchScreen.tsx';
 import { ProfileScreen } from './screens/ProfileScreen.tsx';
 import { WalletScreen } from './screens/WalletScreen.tsx';
 import { SessionProvider, useSession } from './session.tsx';
@@ -31,7 +32,7 @@ export function App() {
             </Route>
             <Route element={<RequireSession />}>
               <Route index element={<HomeScreen />} />
-              <Route path="/match" element={<ComingSoon title="매칭" description="조건을 입력하고 AI 그룹 매칭을 받는 화면이 이곳에 열립니다." />} />
+              <Route path="/match" element={<MatchScreen />} />
               <Route path="/chat" element={<ComingSoon title="채팅" description="매칭이 확정된 멤버 전용 채팅방이 이곳에 열립니다." />} />
               <Route path="/wallet" element={<WalletScreen />} />
               <Route path="/profile" element={<ProfileScreen />} />

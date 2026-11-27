@@ -18,6 +18,7 @@ async function runScenario(scenario: Scenario): Promise<boolean> {
     console.log(`SCENARIO ${scenario.id} FAIL: ${reason}`);
     return false;
   } finally {
+    await app.jobs.idle();
     app.db.close();
   }
 }

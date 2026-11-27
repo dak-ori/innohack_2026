@@ -22,16 +22,20 @@ No dependency may need a compiler at install time. npm scripts must be cross-pla
 index.html                 Vite entry (links the web app manifest)
 public/                    Static assets copied as-is (manifest.webmanifest, icons/)
 src/shared/                Code used by both server and client — no Node or DOM APIs
-  domain.ts                Vocabulary: categories, regions, districts, genders, login providers (+ Korean labels)
+  domain.ts                Vocabulary: categories, regions, districts, genders, login providers, match formats,
+                           성별 구성, request/meeting statuses, waiting reasons (+ Korean labels)
   api.ts                   JSON shapes of API requests/responses
-  time.ts                  Asia/Seoul display helpers
+  time.ts                  Asia/Seoul display helpers, Seoul date + time → instant
+  match-text.ts            Consent summary lines, age bands and 매칭 이유 lines (server and client)
 src/server/
   main.ts                  Process entry: loads .env, reads config, opens the DB, serves
   config.ts                PORT / HOST / DEMO_MODE / --dev / --lan
-  context.ts               AppContext { db, clock, demoMode }; createIsolatedContext() for tests/scenarios
+  context.ts               AppContext { db, clock, demoMode, jobs }; createIsolatedContext() for tests/scenarios
+  jobs.ts                  In-process job queue (JobQueue)
   db.ts                    openDatabase(), MIGRATIONS, transaction(), snapshotData()
   clock.ts                 Demo clock
-  seed.ts                  Deterministic seed data
+  seed.ts                  Deterministic seed data and the seeded waiting pool
+  seed-places.ts           샘플 시설 (venues) and the 샘플 이동시간 table
   policy.ts                Policy settings (POLICY) with their documented defaults
   http/                    router (access levels), errors, cookies, server, LAN addresses
   routes/                  One file per feature, each exporting a route list; registered in routes/index.ts
@@ -91,6 +95,11 @@ Policy values (escrow amount, check-in window, GPS radius, and so on) are named 
 |---|---|---|
 | `tokenPriceKrw` | `1000` | Display price of one token (tokens are integers; nothing is charged) |
 | `topupPackages` | `[10, 30, 50]` | Mock top-up packages in tokens |
+| `escrowTokens` | `6` | Tokens escrowed from every member when a group forms |
+| `freeCancellationHours` | `24` | Free cancellation until this many hours before the start (consent terms) |
+| `noShowPenaltyPoints` | `0.5` | Manner points deducted per confirmed no-show (consent terms) |
+| `newUserMannerRating` | `3.0` | Effective manner rating of a user with no ratings |
+| `matching` | see Matching below | Engine weights, durations, search bound, form limits and defaults |
 
 ### Token ledger (`src/server/services/ledger.ts`)
 
@@ -113,6 +122,48 @@ The ledger is the only writer of `ledger_accounts`, `ledger_entries` and `idempo
 ### Seed
 
 `src/server/seed.ts` is deterministic (fixed PRNG seed, fixed timestamps, no clock). It creates 8 featured personas `u01`–`u08` (shown in the login picker) and 56 generated users `u09`–`u64` across all 5 categories, 3 regions and 21 districts. District ids are region-qualified (`busan-haeundae`, `ulsan-nam`) because names repeat across regions; the full list is in `src/shared/domain.ts`.
+
+`src/server/seed-places.ts` adds 28 샘플 시설 (7 per offline category, with district, coordinates and per-person cost; descriptive names, not real businesses) and the symmetric 샘플 이동시간 table for every district pair (15 minutes inside a district, otherwise 15 + 1.6 min/km between approximate district centers, rounded to 5 minutes). No map or routing API is called.
+
+The seeded waiting pool (`SEED_POOL`) is inserted by the demo reset through the same request and ledger services the API uses, dated from the restored demo day. Per category three virtual users near 부산 해운대 wait with the form's default values and hold 20 tokens each, so the featured persona `u01` (바다타는지수, 해운대) who submits the defaults completes a group of four in each of the five categories. `u33` waits alone for 보드게임 the day after tomorrow 19:00–22:00: registering that combination yields `not_enough_people`. Reset restores the pool.
+
+### Job queue (`src/server/jobs.ts`)
+
+`app.jobs` is an in-process `JobQueue` (NFR-04). A handler calls `enqueue(name, run, { coalesce })` and responds at once; jobs run one at a time on a later turn of the event loop. With `coalesce`, a job of the same name that has not started yet absorbs the new one; a running job never does, because it may already have read its input. A job that throws is logged and changes nothing (its transaction rolled back); the next run retries the work. `isPending(name)` lets the client show that a run is pending. Tests and scenarios `await app.jobs.idle()` (the scenario runner does so before closing the database) so results stay deterministic; `hold()` keeps queued jobs from starting until its release function is called, which is how a test proves that a response did not wait for the job.
+
+### Matching (`src/server/services/match-*.ts`, `matching.ts`, `places.ts`)
+
+- `match-requests.ts`: the condition form (FR-04). `validateConditions` (Korean field errors, `windows.<i>` per window), `matchDefaults` (form defaults; departure and 숙련도 from the profile), `matchOptions`, `registerRequest`, `withdrawRequest`, `resumeRequest`, `applySuggestion` and the views. Registration requires `consent: true`, refuses with 422 `insufficient_balance` when the available balance is below `POLICY.escrowTokens`, refuses a second open request of the same category (409), stores the consent snapshot (the summary lines as shown) with the request and schedules a matching run. Withdrawal moves no tokens. A suggestion changes a request only through `applySuggestion` with the user's renewed consent, and only while it still forms a group; the request keeps its registration order.
+- `match-engine.ts`: pure, deterministic, no I/O. Hard conditions filter; `scoreGroup` ranks. `runEngine` processes waiting requests in registration order (`match_requests.id`) and for each forms the highest-scoring feasible group containing it (ties: larger group, then earlier registrations), repeating passes until one forms nothing. The search per request is bounded to its `candidateLimit` best-scoring compatible partners. `diagnose` names one waiting reason with its counts; `suggestChanges` lists single-condition changes that would form a group with the current pool; `hardViolations` is the independent audit oracle used by tests and scenarios.
+- `matching.ts`: the run as a job (`scheduleMatching` enqueues a coalesced `matching` job). It loads the waiting pool, runs the engine and commits each group with `commitGroup`, which in one transaction inserts the meeting and its members (with the futsal team split and the computed reasons) and calls the ledger's `holdGroup` with the key `meeting:<id>:hold`. When any member is short, nobody is debited: the meeting is `escrow_failed` with the shortfalls, the short members' requests become `needs_charge`, and the other members stay `waiting` (their id, and so their order, never changes). `resumeRequest` returns a topped-up `needs_charge` request to the queue at its original place.
+- `places.ts`: reads the seeded venues and travel table. A missing travel pair throws; a broken seed is not a value to guess.
+
+Rules the engine implements:
+
+- **Always hard**: same category and format; a common window, starting in the future, at least `meetingMinutes[category]` long; group size inside every member's minimum–maximum; offline: a sample venue of the category whose travel time from every member's departure is within that member's 이동 범위 and whose per-person cost is within every member's 추가 비용 한도. **Hard when 필수**: 연령대 (every other member's age inside the range), 동성만 (everyone shares the user's gender), 혼성 균형 (numbers of women and men differ by at most one), 숙련도 (every other member within one level). As 선호 they only lower the score.
+- **Venue**: the feasible venue with the smallest worst-case member travel time; ties: lower cost, then name. No feasible venue, no group. Online groups have no venue.
+- **Meeting time**: the earliest common window; the meeting starts at its start (the latest window start among the members) and lasts the category's duration.
+- **Teams**: the team sport (`futsal`, `teamSport` in `CATEGORIES`) is split into two halves with the smallest difference in summed skill (exhaustive over at most 2^10 splits), stored in `meeting_members.team`.
+- **Reasons** (`meetings.reasons`, JSON): common time, each member's travel time, skill spread, average manner, team balance and the score, built only from the computed plan. The client renders them with `reasonLines` as 매칭 이유.
+- **Effective manner** is `POLICY.newUserMannerRating` until the ratings feature records ratings.
+
+`POLICY.matching` (one settings object; never literals at call sites):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `meetingMinutes` | futsal 120, running 60, surfing 120, boardgame 120, online-study 90 | Meeting duration per category; a common window must be at least this long |
+| `weights` | skill 0.3, manner 0.2, travel 0.2, age 0.1, time 0.1, gender 0.1 | Score weights, normalized over the components that apply (`travel` offline only) |
+| `candidateLimit` | `12` | Best compatible partners considered per request (bounds the search) |
+| `travelScoreMinutes` | `120` | Worst-case travel at which the travel score reaches 0 |
+| `ageScoreYears` | `10` | Years outside a member's preferred age range at which the age score reaches 0 |
+| `limits` | size 2–10, age 14–80, travel ≤ 180 min, cost ≤ 200,000원, ≤ 5 windows, ≤ 30 days ahead | Accepted ranges of the condition form |
+| `defaults` | tomorrow 10:00–14:00, age 20–49, size 4–4, skill 2 (when the profile has none), travel 60 min, cost cap per category | Condition form defaults; the seeded waiting pool uses the same values |
+
+Tables: `venues` and `travel_times` (seeded), `match_requests` (the queue; `conditions` and `consent` are JSON), `meetings` (`confirmed` or `escrow_failed` in this task; `settled` and `cancelled` belong to later tasks) and `meeting_members` (every attempted group's members with skill, manner, travel minutes and team).
+
+API (`src/server/routes/match.ts`, all `userRoute`; ownership through `ensureSelf` and the request's owner): `GET /api/match/options`, `GET /api/users/:id/match-requests` (with `matchingPending`), `POST /api/users/:id/match-requests`, and `POST .../match-requests/:requestId/withdraw`, `.../resume`, `.../apply-suggestion`. A group is visible only inside its members' own requests; member views carry nickname, 숙련도, manner, age band, travel time and team, never birth year or contact details.
+
+The 매칭 screen (`MatchScreen.tsx`, `MatchForm.tsx`, `MatchRequests.tsx`) refreshes the list every few seconds while a run is pending or a request waits, and on focus, so a formed group appears without a manual reload. The realtime channel (WebSocket, t04) may replace this polling.
 
 ## Scenarios
 

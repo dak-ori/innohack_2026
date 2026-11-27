@@ -19,6 +19,11 @@ test('schema is applied automatically when the database opens', () => {
     'ledger_entries',
     'idempotency_keys',
     'refunds',
+    'venues',
+    'travel_times',
+    'meetings',
+    'match_requests',
+    'meeting_members',
   ]);
   db.close();
 });

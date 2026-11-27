@@ -129,6 +129,7 @@ test('refundable is min(available, top-ups − refunds − forfeits): reward tok
 
 test('a refund debits at request (요청됨) and then completes (완료)', () =>
   withApp((app) => {
+    const seededTopups = verifyLedger(app).totals.topups; // the seed tops up the waiting pool's virtual users
     topup(app, { userId: 'u01', amount: 10, idempotencyKey: 'k1' });
     const refund = requestRefund(app, 'u01', { amount: 4, idempotencyKey: 'r1' });
     assert.equal(refund.status, 'requested');
@@ -143,7 +144,7 @@ test('a refund debits at request (요청됨) and then completes (완료)', () =>
     assert.equal(getBalances(app, 'u01').available, 6);
     const report = verifyLedger(app);
     assert.equal(report.ok, true);
-    assert.deepEqual([report.totals.topups, report.totals.refunds], [10, 4]);
+    assert.deepEqual([report.totals.topups, report.totals.refunds], [seededTopups + 10, 4]);
   }));
 
 test('a failed refund returns the tokens, shows 실패 and can never become 완료', () =>

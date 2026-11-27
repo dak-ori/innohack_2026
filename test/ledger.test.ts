@@ -35,6 +35,8 @@ let keySeq = 0;
 const key = () => `test-${++keySeq}`;
 const fund = (app: AppContext, userId: string, amount: number) => topup(app, { userId, amount, idempotencyKey: key() });
 const entryCount = (app: AppContext) => (app.db.prepare('SELECT COUNT(*) AS n FROM ledger_entries').get() as { n: number }).n;
+/** The seed tops up the waiting pool's virtual users; totals below are measured against that baseline. */
+const seededTotals = (app: AppContext) => verifyLedger(app).totals;
 
 /** Asserts `fn` throws an InsufficientBalanceError and leaves every table unchanged. */
 function assertRefusedUnchanged(app: AppContext, fn: () => unknown): InsufficientBalanceError {
@@ -65,10 +67,11 @@ test('a top-up writes one integer entry and the balance together, timestamped by
 
 test('non-integer, zero and negative amounts are refused with a validation error', () =>
   withApp((app) => {
+    const seeded = entryCount(app);
     for (const amount of [0, -5, 1.5, Number.NaN]) {
       assert.throws(() => topup(app, { userId: 'u01', amount, idempotencyKey: key() }), (e) => e instanceof HttpError && e.code === 'validation');
     }
-    assert.equal(entryCount(app), 0);
+    assert.equal(entryCount(app), seeded);
   }));
 
 test('ledger entries are append-only and balances can never be stored negative', () =>
@@ -110,8 +113,9 @@ test('a hold larger than the available balance fails with the typed error naming
 
 test('operations on an unknown user are refused with 404 and write nothing', () =>
   withApp((app) => {
+    const seeded = entryCount(app);
     assert.throws(() => fund(app, 'nobody', 5), (e) => e instanceof HttpError && e.status === 404);
-    assert.equal(entryCount(app), 0);
+    assert.equal(entryCount(app), seeded);
   }));
 
 // ---------- R2: idempotency ----------
@@ -186,6 +190,7 @@ test('a group hold is all-or-nothing and the error names every member who is sho
 
 test('forfeit, reward and unallocated move escrow through a meeting pool to users and 미배분', () =>
   withApp((app) => {
+    const seeded = seededTotals(app);
     fund(app, 'u01', 6);
     hold(app, { userId: 'u01', amount: 6, meetingId: 'm1', idempotencyKey: key() });
     forfeit(app, { userId: 'u01', meetingId: 'm1', amount: 6, idempotencyKey: key() });
@@ -203,11 +208,19 @@ test('forfeit, reward and unallocated move escrow through a meeting pool to user
     assert.equal(error.shortfalls[0]?.account, 'pool:m1');
     const report = verifyLedger(app);
     assert.equal(report.ok, true);
-    assert.deepEqual(report.totals, { available: 4, escrow: 0, pools: 0, unallocated: 2, topups: 6, refunds: 0 });
+    assert.deepEqual(report.totals, {
+      available: seeded.available + 4,
+      escrow: seeded.escrow,
+      pools: 0,
+      unallocated: 2,
+      topups: seeded.topups + 6,
+      refunds: 0,
+    });
   }));
 
 test('a correction undoes the named entries in one transaction and each entry is corrected once', () =>
   withApp((app) => {
+    const seeded = seededTotals(app);
     const topupEntry = fund(app, 'u01', 10).entries[0];
     const holdEntry = hold(app, { userId: 'u01', amount: 10, idempotencyKey: key() }).entries[0];
     assert.ok(topupEntry && holdEntry);
@@ -222,7 +235,7 @@ test('a correction undoes the named entries in one transaction and each entry is
       ],
     );
     assert.deepEqual(getBalances(app, 'u01'), { available: 0, escrow: 0 });
-    assert.equal(verifyLedger(app).totals.topups, 0, 'a corrected top-up no longer counts');
+    assert.equal(verifyLedger(app).totals.topups, seeded.topups, 'a corrected top-up no longer counts');
 
     assert.throws(
       () => correctEntries(app, { entryIds: [topupEntry.id], idempotencyKey: key() }),

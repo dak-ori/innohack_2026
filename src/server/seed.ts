@@ -9,7 +9,12 @@ import {
   type SkillLevel,
 } from '../shared/domain.ts';
 import type { Interest } from '../shared/api.ts';
+import { addDays, seoulDateKey } from '../shared/time.ts';
+import type { AppContext } from './context.ts';
 import type { Db } from './db.ts';
+import { topup } from './services/ledger.ts';
+import { consentSnapshot, insertRequest, matchDefaults, validateConditions } from './services/match-requests.ts';
+import { insertSeedPlaces } from './seed-places.ts';
 
 export interface SeedUser {
   id: string;
@@ -125,7 +130,7 @@ function generateUsers(): SeedUser[] {
 
 export const SEED_USERS: readonly SeedUser[] = [...FEATURED, ...generateUsers()];
 
-/** Inserts the seed rows. The caller provides the transaction and an empty database. */
+/** Inserts the seed rows (users, interests, sample places). The caller provides the transaction and an empty database. */
 export function insertSeed(db: Db): void {
   const insertUser = db.prepare(
     `INSERT INTO users (id, nickname, birth_year, gender, region, district, featured, intro, created_at)
@@ -138,5 +143,53 @@ export function insertSeed(db: Db): void {
       user.featured ? 1 : 0, user.intro, SEED_CREATED_AT,
     );
     for (const interest of user.interests) insertInterest.run(user.id, interest.category, interest.skill);
+  }
+  insertSeedPlaces(db);
+}
+
+/**
+ * The seeded waiting pool. Each category has three virtual users near 부산 해운대 waiting with the
+ * condition form's default values, so a featured persona there (u01 바다타는지수) who submits the
+ * defaults completes a group of four in every category. u33 waits alone for 보드게임 the day after,
+ * 19:00–22:00: submitting that combination yields `not_enough_people`.
+ */
+export const SEED_POOL: readonly { userId: string; category: CategoryId; window?: { dayOffset: number; start: string; end: string } }[] = [
+  { userId: 'u09', category: 'futsal' },
+  { userId: 'u47', category: 'futsal' },
+  { userId: 'u54', category: 'futsal' },
+  { userId: 'u60', category: 'running' },
+  { userId: 'u32', category: 'running' },
+  { userId: 'u25', category: 'running' },
+  { userId: 'u16', category: 'surfing' },
+  { userId: 'u61', category: 'surfing' },
+  { userId: 'u31', category: 'surfing' },
+  { userId: 'u17', category: 'boardgame' },
+  { userId: 'u62', category: 'boardgame' },
+  { userId: 'u23', category: 'boardgame' },
+  { userId: 'u18', category: 'online-study' },
+  { userId: 'u28', category: 'online-study' },
+  { userId: 'u58', category: 'online-study' },
+  { userId: 'u33', category: 'boardgame', window: { dayOffset: 2, start: '19:00', end: '22:00' } },
+];
+
+/** Tokens each pool user holds so their escrow succeeds when a group forms. */
+export const SEED_POOL_TOKENS = 20;
+
+/**
+ * Registers the seeded waiting pool relative to the current demo day (the form's default date),
+ * through the same request and ledger services the API uses. Called by the demo reset.
+ */
+export function insertSeedPool(app: AppContext): void {
+  const today = seoulDateKey(app.clock.now());
+  for (const entry of SEED_POOL) {
+    const defaults = matchDefaults(app, entry.userId)[entry.category];
+    const input = entry.window
+      ? { ...defaults, windows: [{ date: addDays(today, entry.window.dayOffset), start: entry.window.start, end: entry.window.end }] }
+      : defaults;
+    const conditions = validateConditions(app, input);
+    insertRequest(app, entry.userId, conditions, consentSnapshot(app, conditions));
+  }
+  for (const userId of new Set(SEED_POOL.map((e) => e.userId))) {
+    topup(app, { userId, amount: SEED_POOL_TOKENS, idempotencyKey: `seed:${userId}:topup` });
   }
 }

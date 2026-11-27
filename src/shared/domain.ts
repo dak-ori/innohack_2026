@@ -157,3 +157,63 @@ export const districtLabel = (id: DistrictId): string => {
 };
 
 export const districtsOf = (region: RegionId) => DISTRICTS.filter((d) => d.region === region);
+
+// ---------- Matching (FR-04, FR-05) ----------
+
+export const MATCH_FORMATS = [
+  { id: 'offline', label: '오프라인' },
+  { id: 'online', label: '온라인' },
+] as const;
+
+export type MatchFormat = (typeof MATCH_FORMATS)[number]['id'];
+
+/** 성별 구성: 무관 / 동성만 / 혼성 균형. */
+export const GENDER_MIXES = [
+  { id: 'any', label: '무관' },
+  { id: 'same', label: '동성만' },
+  { id: 'mixed', label: '혼성 균형' },
+] as const;
+
+export type GenderMix = (typeof GENDER_MIXES)[number]['id'];
+
+export const REQUEST_STATUSES = [
+  { id: 'waiting', label: '대기 중' },
+  { id: 'matched', label: '매칭 완료' },
+  { id: 'needs_charge', label: '충전 필요' },
+  { id: 'withdrawn', label: '대기 취소' },
+] as const;
+
+export type RequestStatus = (typeof REQUEST_STATUSES)[number]['id'];
+
+export const WAITING_REASONS = [
+  { id: 'not_enough_people', label: '조건이 맞는 인원이 아직 부족합니다' },
+  { id: 'no_common_time', label: '함께 가능한 시간이 겹치지 않습니다' },
+  { id: 'out_of_travel_range', label: '이동 범위 안에 함께할 사람이 부족합니다' },
+  { id: 'hard_condition_mismatch', label: '필수 조건(연령대·성별 구성·숙련도)이 맞지 않습니다' },
+  { id: 'no_venue_in_range', label: '이동 범위와 비용 한도 안에 시설이 없습니다' },
+] as const;
+
+export type WaitingReason = (typeof WAITING_REASONS)[number]['id'];
+
+export const MEETING_STATUSES = [
+  { id: 'confirmed', label: '확정' },
+  { id: 'escrow_failed', label: '예치 실패' },
+  { id: 'settled', label: '정산 완료' },
+  { id: 'cancelled', label: '취소됨' },
+] as const;
+
+export type MeetingStatus = (typeof MEETING_STATUSES)[number]['id'];
+
+export const isMatchFormat = (value: unknown): value is MatchFormat =>
+  typeof value === 'string' && findById(MATCH_FORMATS, value) !== undefined;
+export const isGenderMix = (value: unknown): value is GenderMix =>
+  typeof value === 'string' && findById(GENDER_MIXES, value) !== undefined;
+export const isSkillLevel = (value: unknown): value is SkillLevel =>
+  typeof value === 'number' && (SKILL_LEVELS as readonly number[]).includes(value);
+
+export const categoryOf = (id: CategoryId): (typeof CATEGORIES)[number] => mustFind(CATEGORIES, id);
+export const formatLabel = (id: MatchFormat): string => mustFind(MATCH_FORMATS, id).label;
+export const genderMixLabel = (id: GenderMix): string => mustFind(GENDER_MIXES, id).label;
+export const requestStatusLabel = (id: RequestStatus): string => mustFind(REQUEST_STATUSES, id).label;
+export const waitingReasonLabel = (id: WaitingReason): string => mustFind(WAITING_REASONS, id).label;
+export const meetingStatusLabel = (id: MeetingStatus): string => mustFind(MEETING_STATUSES, id).label;

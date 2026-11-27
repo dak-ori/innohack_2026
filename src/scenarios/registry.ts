@@ -1,6 +1,9 @@
 // Registered scenarios, in run order for `all`. Add new scenarios here.
+import { escrowFailure } from './escrow-failure.ts';
 import type { Scenario } from './harness.ts';
+import { insufficientPeople } from './insufficient-people.ts';
+import { matchBasic } from './match-basic.ts';
 import { smoke } from './smoke.ts';
 import { tokenLedger } from './token-ledger.ts';
 
-export const scenarios: readonly Scenario[] = [smoke, tokenLedger];
+export const scenarios: readonly Scenario[] = [smoke, tokenLedger, matchBasic, insufficientPeople, escrowFailure];

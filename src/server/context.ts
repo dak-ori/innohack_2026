@@ -1,13 +1,16 @@
-// The application context every service receives: database, demo clock and demo-mode flag.
+// The application context every service receives: database, demo clock, demo-mode flag and job queue.
 // The HTTP routes and the scenario runner build the same context, so both go through the same services.
 import { createClock, type Clock } from './clock.ts';
 import { openDatabase, type Db } from './db.ts';
+import { JobQueue } from './jobs.ts';
 import { ensureSeeded } from './services/demo.ts';
 
 export interface AppContext {
   db: Db;
   clock: Clock;
   demoMode: boolean;
+  /** In-process background jobs (the matching run). */
+  jobs: JobQueue;
 }
 
 export interface ContextOptions {
@@ -21,7 +24,7 @@ export interface ContextOptions {
 /** Opens the database, applies the schema and loads the seed if the database is empty. */
 export function createAppContext(options: ContextOptions): AppContext {
   const db = openDatabase(options.dbPath);
-  const app: AppContext = { db, clock: createClock(db, options.realNow), demoMode: options.demoMode };
+  const app: AppContext = { db, clock: createClock(db, options.realNow), demoMode: options.demoMode, jobs: new JobQueue() };
   ensureSeeded(app);
   return app;
 }
