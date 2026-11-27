@@ -10,7 +10,16 @@ const countState = (db: ReturnType<typeof openDatabase>) =>
 
 test('schema is applied automatically when the database opens', () => {
   const db = openDatabase(':memory:');
-  assert.deepEqual(tableNames(db), ['app_state', 'users', 'user_interests', 'sessions']);
+  assert.deepEqual(tableNames(db), [
+    'app_state',
+    'users',
+    'user_interests',
+    'sessions',
+    'ledger_accounts',
+    'ledger_entries',
+    'idempotency_keys',
+    'refunds',
+  ]);
   db.close();
 });
 

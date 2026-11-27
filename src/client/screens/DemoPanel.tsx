@@ -1,7 +1,7 @@
-// Demo control panel v1 (/demo): 사용자 전환, 시간 넘기기, 초기화. Works logged in or out.
+// Demo control panel (/demo): 사용자 전환, 시간 넘기기, 초기화, 토큰 장부 검증과 모의 환불 처리. Works logged in or out.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { categoryLabel, districtLabel, genderLabel } from '../../shared/domain.ts';
-import type { ClockState, SessionResponse, UserProfile } from '../../shared/api.ts';
+import type { ClockState, DemoLedgerResponse, SessionResponse, UserProfile } from '../../shared/api.ts';
 import { formatSeoulDateTime } from '../../shared/time.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { Button, Card, Chip, Field, Notice, PageHeader, SourceLabel } from '../components/ui.tsx';
@@ -37,6 +37,7 @@ export function DemoPanel() {
 
   const [clock, setClock] = useState<ClockState | null>(null);
   const [users, setUsers] = useState<UserProfile[] | null>(null);
+  const [ledger, setLedger] = useState<DemoLedgerResponse | null>(null);
   const [query, setQuery] = useState('');
   const [customMinutes, setCustomMinutes] = useState('30');
   const [setAt, setSetAt] = useState('');
@@ -46,12 +47,14 @@ export function DemoPanel() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
-    const [clockState, list] = await Promise.all([
+    const [clockState, list, ledgerState] = await Promise.all([
       api<ClockState>('GET', '/api/demo/clock'),
       api<{ users: UserProfile[] }>('GET', '/api/demo/users'),
+      api<DemoLedgerResponse>('GET', '/api/demo/ledger'),
     ]);
     setClock(clockState);
     setUsers(list.users);
+    setLedger(ledgerState);
   }, []);
 
   useEffect(() => {
@@ -116,6 +119,20 @@ export function DemoPanel() {
       await api<SessionResponse>('POST', '/api/demo/switch-user', { userId: user.id });
       await refresh();
       return `${user.nickname}(으)로 전환했습니다.`;
+    });
+
+  const verifyLedger = () =>
+    run(async () => {
+      const next = await api<DemoLedgerResponse>('GET', '/api/demo/ledger');
+      setLedger(next);
+      return next.verification.ok ? '장부 검증: 정상' : `장부 검증: 이상 — ${next.verification.discrepancy}`;
+    });
+
+  const resolveRefund = (refundId: number, outcome: 'completed' | 'failed') =>
+    run(async () => {
+      const next = await api<DemoLedgerResponse>('POST', `/api/demo/refunds/${refundId}/resolve`, { outcome });
+      setLedger(next);
+      return outcome === 'completed' ? '모의 환불을 완료 처리했습니다.' : '모의 환불을 실패 처리했습니다. 토큰이 사용자에게 돌아갔습니다.';
     });
 
   const reset = () =>
@@ -195,6 +212,56 @@ export function DemoPanel() {
               초기화
             </Button>
           )}
+        </Card>
+      </div>
+
+      <div className="grid">
+        <Card title="토큰 장부">
+          {ledger ? (
+            <>
+              <p className={`ledger-status ${ledger.verification.ok ? 'ledger-ok' : 'ledger-bad'}`} role="status">
+                {ledger.verification.ok ? '장부 검증: 정상' : `장부 검증: ${ledger.verification.discrepancy}`}
+              </p>
+              <dl className="facts">
+                <dt>미배분</dt>
+                <dd>
+                  {ledger.verification.totals.unallocated.toLocaleString('ko-KR')}토큰 <span className="muted small">배분 정책 미정</span>
+                </dd>
+                <dt>충전 − 환불</dt>
+                <dd>{(ledger.verification.totals.topups - ledger.verification.totals.refunds).toLocaleString('ko-KR')}토큰</dd>
+                <dt>장부 항목</dt>
+                <dd>{ledger.verification.entries.toLocaleString('ko-KR')}건</dd>
+              </dl>
+            </>
+          ) : (
+            <p className="muted">불러오는 중…</p>
+          )}
+          <Button variant="secondary" disabled={busy} onClick={() => void verifyLedger()}>
+            다시 검증
+          </Button>
+        </Card>
+
+        <Card title="환불 처리" actions={<SourceLabel>모의 환불</SourceLabel>}>
+          <p className="muted small">실제 환불 서비스는 없습니다. 요청된 모의 환불의 결과를 여기서 정합니다.</p>
+          {ledger && ledger.pendingRefunds.length === 0 && <p className="muted">처리할 환불 요청이 없습니다.</p>}
+          <ul className="refund-list">
+            {ledger?.pendingRefunds.map((r) => (
+              <li key={r.id} className="refund-row">
+                <span>
+                  <strong>{r.nickname}</strong> · {r.amount.toLocaleString('ko-KR')}토큰
+                  <span className="muted small"> · {formatSeoulDateTime(r.requestedAt)}</span>
+                </span>
+                <span className="button-row">
+                  <Button variant="secondary" disabled={busy} onClick={() => void resolveRefund(r.id, 'completed')}>
+                    완료 처리
+                  </Button>
+                  <Button variant="danger" disabled={busy} onClick={() => void resolveRefund(r.id, 'failed')}>
+                    실패 처리
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
         </Card>
       </div>
 

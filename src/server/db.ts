@@ -48,6 +48,64 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX sessions_user ON sessions(user_id);
   `,
+  // t02-tokens: token ledger. Accounts are created on first use; ids are 'user:<id>:available',
+  // 'user:<id>:escrow', 'pool:<meetingId>' and 'system:unallocated' (미배분).
+  `
+  CREATE TABLE ledger_accounts (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('available', 'escrow', 'pool', 'unallocated')),
+    user_id TEXT REFERENCES users(id),
+    meeting_id TEXT,
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    CHECK ((kind IN ('available', 'escrow')) = (user_id IS NOT NULL)),
+    CHECK ((kind = 'pool') = (meeting_id IS NOT NULL))
+  );
+
+  -- Append-only: rows are never updated (trigger below); only the demo reset deletes them.
+  -- A NULL account is outside the ledger: the source of a top-up, the destination of a refund.
+  CREATE TABLE ledger_entries (
+    id INTEGER PRIMARY KEY,
+    type TEXT NOT NULL CHECK (type IN ('topup', 'refund', 'hold', 'release', 'forfeit', 'reward', 'unallocated', 'correction')),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    from_account TEXT REFERENCES ledger_accounts(id),
+    to_account TEXT REFERENCES ledger_accounts(id),
+    user_id TEXT REFERENCES users(id),
+    meeting_id TEXT,
+    corrects_entry_id INTEGER UNIQUE REFERENCES ledger_entries(id),
+    operation_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    CHECK (from_account IS NOT NULL OR to_account IS NOT NULL),
+    CHECK ((type = 'correction') = (corrects_entry_id IS NOT NULL))
+  );
+  CREATE INDEX ledger_entries_user ON ledger_entries(user_id, id);
+  CREATE TRIGGER ledger_entries_append_only BEFORE UPDATE ON ledger_entries
+  BEGIN
+    SELECT RAISE(ABORT, 'ledger entries are append-only');
+  END;
+
+  -- One row per completed balance-changing operation: replays return the stored result.
+  CREATE TABLE idempotency_keys (
+    key TEXT PRIMARY KEY,
+    operation TEXT NOT NULL,
+    params TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE refunds (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    status TEXT NOT NULL CHECK (status IN ('requested', 'completed', 'failed')),
+    entry_id INTEGER NOT NULL REFERENCES ledger_entries(id),
+    correction_entry_id INTEGER REFERENCES ledger_entries(id),
+    requested_at TEXT NOT NULL,
+    resolved_at TEXT,
+    CHECK ((status = 'failed') = (correction_entry_id IS NOT NULL)),
+    CHECK ((status = 'requested') = (resolved_at IS NULL))
+  );
+  CREATE INDEX refunds_user ON refunds(user_id, id);
+  `,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */

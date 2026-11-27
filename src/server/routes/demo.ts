@@ -4,6 +4,7 @@ import { validationError } from '../http/errors.ts';
 import { createSession, deleteSession, sessionResponse } from '../services/auth.ts';
 import { advanceClock, clockState, resetDemo, setClock } from '../services/demo.ts';
 import { listUsers } from '../services/users.ts';
+import { demoLedger, resolveRefund } from '../services/wallet.ts';
 
 // Demo control panel (/demo). Every route here is refused with 403 when DEMO_MODE is off.
 export const demoRoutes = [
@@ -23,4 +24,11 @@ export const demoRoutes = [
   demoRoute('GET', '/api/demo/clock', ({ app }) => clockState(app)),
   demoRoute('POST', '/api/demo/clock/advance', ({ app, body }) => advanceClock(app, body)),
   demoRoute('POST', '/api/demo/clock/set', ({ app, body }) => setClock(app, body)),
+  demoRoute('GET', '/api/demo/ledger', ({ app }) => demoLedger(app)),
+  // The mock refund processor (모의 환불): the presenter decides each pending refund's outcome.
+  demoRoute('POST', '/api/demo/refunds/:id/resolve', ({ app, params, body }) => {
+    const refundId = Number(params.id);
+    if (!Number.isSafeInteger(refundId) || refundId < 1) throw validationError({ id: '환불 요청 id가 올바르지 않습니다.' });
+    return { refund: resolveRefund(app, refundId, body), ...demoLedger(app) };
+  }),
 ];

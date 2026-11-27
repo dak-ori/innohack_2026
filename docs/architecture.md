@@ -32,6 +32,7 @@ src/server/
   db.ts                    openDatabase(), MIGRATIONS, transaction(), snapshotData()
   clock.ts                 Demo clock
   seed.ts                  Deterministic seed data
+  policy.ts                Policy settings (POLICY) with their documented defaults
   http/                    router (access levels), errors, cookies, server, LAN addresses
   routes/                  One file per feature, each exporting a route list; registered in routes/index.ts
   services/                Business logic. Routes and scenarios call these; nothing else touches tables.
@@ -84,7 +85,30 @@ Store instants as ISO 8601 UTC strings (`toISOString()`); display with `formatSe
 
 ### Policy settings
 
-Policy values (escrow amount, check-in window, GPS radius, and so on) are named settings with their documented defaults in one settings module, never literals at call sites. The first task that needs one creates `src/server/policy.ts` and documents it here.
+Policy values (escrow amount, check-in window, GPS radius, and so on) are named settings with their documented defaults in `POLICY` in `src/server/policy.ts`, never literals at call sites. Add a new setting there with its default and a comment. The client receives the values it displays through the API (for example `WalletView.tokenPriceKrw` and `packages`), not by importing the server module.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `tokenPriceKrw` | `1000` | Display price of one token (tokens are integers; nothing is charged) |
+| `topupPackages` | `[10, 30, 50]` | Mock top-up packages in tokens |
+
+### Token ledger (`src/server/services/ledger.ts`)
+
+The ledger is the only writer of `ledger_accounts`, `ledger_entries` and `idempotency_keys`; `refunds` is written only by `wallet.ts`. Never write those tables from another service, a route or a scenario.
+
+- **Accounts** are created on first use. Ids: `user:<userId>:available`, `user:<userId>:escrow`, `pool:<meetingId>` and `system:unallocated` (the "미배분" account). Every balance is an integer with a `CHECK (balance >= 0)` backstop.
+- **Entries** are append-only (an `UPDATE` trigger aborts; only the demo reset deletes rows). Each entry moves a positive integer `amount` from one account to another; `NULL` is outside the ledger (source of a `topup`, destination of a `refund`). Types: `topup` (outside → available), `refund` (available → outside), `hold` (available → escrow), `release` (escrow → available), `forfeit` (escrow → pool), `reward` (pool → available), `unallocated` (pool → 미배분), `correction` (the reverse of the entry in `corrects_entry_id`; each entry is corrected at most once; a correction is never corrected, and a refund entry is reversed only by its refund's failure so the refund state and the ledger agree). Timestamps come from the demo clock.
+- **Primitives** for later tasks (all take `idempotencyKey`): `topup`, `hold`, `release` (optional `meetingId`), `holdGroup` (all-or-nothing across members), `forfeit`, `reward`, `transferToUnallocated`, `correctEntries`. Reads: `getBalances`, `balanceOf`, `listUserEntries`, `netByType` (per type, net of corrections), `verifyLedger`.
+- **Transactions and balance checks**: every primitive goes through `runOperation`, which in one `transaction` checks the key, computes each affected account's *net* change, refuses the whole operation with `InsufficientBalanceError` (422 `insufficient_balance`, `shortfalls: [{ account, userId, meetingId, balance, required, missing }]`) if any balance would go negative, then writes the entries and balances. A primitive called inside another service's `transaction` joins it as a savepoint, so a settlement can combine several primitives atomically. No balance may go negative to cover a shortfall: there is no platform-funded account.
+- **Idempotency**: a key identifies one operation with its normalized parameters. The same key and parameters return the stored original result and write nothing; the same key with other parameters or another operation is 409 `idempotency_conflict`. A refused operation stores nothing, so it can be retried. Use deterministic keys for system operations (for example `meeting:<id>:hold`, `refund:<id>:resolve`); the wallet API prefixes client keys with `wallet:<userId>:<operation>:` so users cannot collide.
+- **미배분**: `transferToUnallocated` only records leftover forfeited tokens. Their final destination is undecided ("배분 정책 미정"): add no rule that spends, redistributes or absorbs that balance.
+- **Verification**: `verifyLedger` recomputes every account from its entries, compares with the stored balances and checks conservation: user available + user escrow + meeting pools + 미배분 = top-ups − refunds (both net of corrections). It returns the first discrepancy in Korean; the control panel shows it.
+
+### Wallet (`src/server/services/wallet.ts`)
+
+- `getWallet` returns balances, the refundable amount, packages, the user's history (newest first, with the change to each of their balances) and their refunds.
+- `mockTopUp` (모의 충전) accepts a `POLICY.topupPackages` amount and a payment method (`easy-pay` | `card`); the method is part of the idempotency parameters. No payment service is called.
+- Refunds (모의 환불): refundable = min(available, top-ups − refunds − forfeits), so in total a user never refunds more than they topped up and did not forfeit; reward tokens are not refundable. `requestRefund` debits immediately (`requested`, 요청됨). `resolveRefund` is the mock processor, driven from the control panel: `completed` (완료) closes it; `failed` (실패) returns the tokens with a `correction` of the refund entry. A refund resolves once (natural key `refund:<id>:resolve`).
 
 ### Seed
 
@@ -98,7 +122,7 @@ Adding a scenario:
 
 1. Create `src/scenarios/<id>.ts` exporting a `Scenario` (`{ id, title, run({ app, fact }) }`).
 2. Drive it only through services in `src/server/services/`. Use `fact(key, value)` for every printed result and `check(condition, reason)` from `harness.ts` for every assertion.
-3. Create the scenario's own fixture users (A, B, C, …) through services so balances are predictable, instead of relying on seeded users' state.
+3. Create the scenario's own fixture users (A, B, C, …) with `createUser` from `services/users.ts` (next free `uNN` id) so balances are predictable, instead of relying on seeded users' state.
 4. Register it in `src/scenarios/registry.ts`.
 
 ## Tests
@@ -106,6 +130,7 @@ Adding a scenario:
 - File: `test/<topic>.test.ts`, using `node:test` and `node:assert/strict`.
 - Service-level: `const app = createIsolatedContext()`; close with `app.db.close()`.
 - HTTP-level: `const server = await startTestServer({ demoMode? , host? })` from `test/helpers.ts` binds a free port on an isolated context; `server.client()` returns a cookie-keeping client (`get/post/put`, `login(userId, provider)`); always `await server.close()` (for example `after(() => server.close())`).
+- Real parallelism (several SQLite connections at once) is tested with `worker_threads` against a temporary database file: see `test/concurrency.test.ts` and its worker `test/concurrent-hold.worker.ts` (not matched by the test glob).
 - Tests are offline and deterministic: no network beyond localhost, no API key, no development database, and no files left behind (use `mkdtemp` in the OS temp dir and delete it).
 
 ## Client conventions
@@ -116,7 +141,7 @@ Adding a scenario:
 2. Add a `<Route>` in `src/client/App.tsx`: inside `<RequireSession>` for logged-in screens, so it renders inside `AppShell` (top bar with the 데모 모드 badge and the navigation).
 3. A top-level destination goes into `TABS` in `src/client/components/AppShell.tsx` (keep at most five tabs; the bottom bar must fit 360 px).
 4. Read the session with `useSession()`; after an action that changes the session or user (login, switch, reset) call `refresh()`.
-5. Call the API with `api<T>(method, path, body)`; show `ApiError.message` in a `Notice` and `ApiError.fields` in each `Field`.
+5. Call the API with `api<T>(method, path, body)`. Balance-changing requests send an `idempotencyKey` created once per user intent (`crypto.getRandomValues`; `crypto.randomUUID` is unavailable on the plain-HTTP LAN page) and reused on retry. Show `ApiError.message` in a `Notice` and `ApiError.fields` in each `Field`.
 
 ### UI building blocks (`src/client/components/ui.tsx`)
 
@@ -130,6 +155,7 @@ Adding a scenario:
 | `SourceLabel` (`mock`/`real`) | The required source label wherever a mocked or external result appears: "모의 로그인", "모의 충전", "모의 환불", "샘플 이동시간", "샘플 시설", "모의 출석 기록", "모의 세션", "샘플 기상정보", "준비된 문장", "앱 안 알림(모의 푸시)"; real sources "AI 생성", "실시간 기상정보", "기기 위치". |
 | `DemoBadge` | Rendered by `AppShell` on every screen; do not remove. |
 | `ComingSoon` | Plain "준비 중" placeholder for screens a later task fills. |
+| `<dialog className="sheet">` | Modal sheet (bottom sheet below 768 px, centered dialog above), opened with `showModal()`; see the payment sheet in `WalletScreen.tsx`. |
 | `Chip` | Small tags (category, skill). |
 
 ### Responsive rules

@@ -15,6 +15,7 @@ import {
 import type { Interest, ProfileInput, UserProfile } from '../../shared/api.ts';
 import { seoulYear } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
+import { transaction } from '../db.ts';
 import { notFound, validationError } from '../http/errors.ts';
 
 interface UserRow {
@@ -130,4 +131,19 @@ export function updateProfile(app: AppContext, userId: string, input: unknown): 
     .prepare('UPDATE users SET nickname = ?, birth_year = ?, gender = ?, region = ?, district = ? WHERE id = ?')
     .run(profile.nickname, profile.birthYear, profile.gender, profile.region, profile.district, userId);
   return getUser(app, userId);
+}
+
+/** Creates a user with the next free `uNN` id — for scenario and test fixtures (A, B, C, …). */
+export function createUser(app: AppContext, input: unknown): UserProfile {
+  const profile = validateProfileInput(app, input);
+  return transaction(app.db, () => {
+    const { n } = app.db
+      .prepare("SELECT COALESCE(MAX(CAST(SUBSTR(id, 2) AS INTEGER)), 0) AS n FROM users WHERE id GLOB 'u[0-9]*'")
+      .get() as { n: number };
+    const id = `u${String(n + 1).padStart(2, '0')}`;
+    app.db
+      .prepare('INSERT INTO users (id, nickname, birth_year, gender, region, district, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, profile.nickname, profile.birthYear, profile.gender, profile.region, profile.district, app.clock.now().toISOString());
+    return getUser(app, id);
+  });
 }

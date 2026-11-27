@@ -87,6 +87,37 @@ export const NICKNAME_MAX = 12;
 export const SKILL_LEVELS = [1, 2, 3, 4] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
 
+/** Token ledger entry types and their Korean wallet-history labels. */
+export const LEDGER_ENTRY_TYPES = [
+  { id: 'topup', label: '충전' },
+  { id: 'refund', label: '환불' },
+  { id: 'hold', label: '예치' },
+  { id: 'release', label: '반환' },
+  { id: 'forfeit', label: '몰수' },
+  { id: 'reward', label: '보상' },
+  { id: 'unallocated', label: '미배분' },
+  { id: 'correction', label: '정정' },
+] as const;
+
+export type LedgerEntryType = (typeof LEDGER_ENTRY_TYPES)[number]['id'];
+
+/** Choices on the mock top-up payment sheet (모의 충전; nothing is charged). */
+export const PAYMENT_METHODS = [
+  { id: 'easy-pay', label: '간편결제' },
+  { id: 'card', label: '신용·체크카드' },
+] as const;
+
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]['id'];
+
+/** Mock refund (모의 환불) states. */
+export const REFUND_STATUSES = [
+  { id: 'requested', label: '요청됨' },
+  { id: 'completed', label: '완료' },
+  { id: 'failed', label: '실패' },
+] as const;
+
+export type RefundStatus = (typeof REFUND_STATUSES)[number]['id'];
+
 function findById<T extends { id: string }>(list: readonly T[], id: string): T | undefined {
   return list.find((item) => item.id === id);
 }
@@ -107,11 +138,16 @@ export const isGender = (value: unknown): value is Gender =>
   typeof value === 'string' && findById(GENDERS, value) !== undefined;
 export const isLoginProvider = (value: unknown): value is LoginProvider =>
   typeof value === 'string' && findById(LOGIN_PROVIDERS, value) !== undefined;
+export const isPaymentMethod = (value: unknown): value is PaymentMethod =>
+  typeof value === 'string' && findById(PAYMENT_METHODS, value) !== undefined;
 
 export const categoryLabel = (id: CategoryId): string => mustFind(CATEGORIES, id).label;
 export const regionLabel = (id: RegionId): string => mustFind(REGIONS, id).label;
 export const genderLabel = (id: Gender): string => mustFind(GENDERS, id).label;
 export const providerLabel = (id: LoginProvider): string => mustFind(LOGIN_PROVIDERS, id).label;
+export const ledgerEntryTypeLabel = (id: LedgerEntryType): string => mustFind(LEDGER_ENTRY_TYPES, id).label;
+export const paymentMethodLabel = (id: PaymentMethod): string => mustFind(PAYMENT_METHODS, id).label;
+export const refundStatusLabel = (id: RefundStatus): string => mustFind(REFUND_STATUSES, id).label;
 export const districtOf = (id: DistrictId): (typeof DISTRICTS)[number] => mustFind(DISTRICTS, id);
 
 /** "부산 해운대구" */

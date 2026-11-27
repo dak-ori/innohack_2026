@@ -4,5 +4,6 @@ import { authRoutes } from './auth.ts';
 import { demoRoutes } from './demo.ts';
 import { healthRoutes } from './health.ts';
 import { profileRoutes } from './profile.ts';
+import { walletRoutes } from './wallet.ts';
 
-export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...demoRoutes];
+export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...demoRoutes];

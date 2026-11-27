@@ -666,3 +666,170 @@ a {
   border-radius: 10px;
   background: var(--color-danger-soft);
 }
+
+/* ---------- Wallet ---------- */
+
+.balance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.balance-grid .card {
+  gap: 2px;
+}
+
+.balance-value {
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+
+.package-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.package {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 64px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.package:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.package:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.history-list,
+.refund-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-row,
+.refund-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.history-row:first-child,
+.refund-row:first-child {
+  border-top: none;
+}
+
+.history-main,
+.history-amount {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.history-amount {
+  align-items: flex-end;
+  margin-left: auto;
+  text-align: right;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-requested {
+  background: #eef2f6;
+}
+
+.status-completed {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.status-failed {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+/* Payment sheet: a bottom sheet on phones, a centered dialog from 768px. */
+.sheet {
+  width: 100%;
+  max-width: 100%;
+  margin: auto 0 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--color-surface);
+  color: inherit;
+}
+
+.sheet::backdrop {
+  background: rgb(15 23 42 / 0.45);
+}
+
+.sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+}
+
+.sheet-actions > .btn {
+  flex: 1 1 120px;
+}
+
+.mock-notice {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-mock-soft);
+  color: var(--color-mock);
+  font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .sheet {
+    max-width: 440px;
+    margin: auto;
+    border-radius: var(--radius);
+  }
+}
+
+/* ---------- Demo panel: ledger ---------- */
+
+.ledger-status {
+  font-weight: 800;
+}
+
+.ledger-ok {
+  color: var(--color-success);
+}
+
+.ledger-bad {
+  color: var(--color-danger);
+}
