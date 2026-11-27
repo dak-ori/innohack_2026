@@ -61,7 +61,7 @@ export async function loadPreset(app: AppContext, input: unknown): Promise<Activ
     } finally {
       resume();
     }
-    await app.jobs.idle();
+    await app.jobs.queuedIdle();
     const meeting = listRequests(app, 'u01').requests.find((r) => r.category === category)?.meeting;
     const meetingId = meeting?.id ?? null;
     if (meetingId) {

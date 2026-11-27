@@ -12,16 +12,21 @@ export class JobQueue {
   #running: string | null = null;
   #holds = 0;
   #idleWaiters: (() => void)[] = [];
+  #queuedIdleWaiters: (() => void)[] = [];
   #scheduled = false;
   #background = new Set<symbol>();
 
   /** Track slow external work without blocking matching or clock jobs. Callers own room ordering. */
   background(name: string, run: () => Promise<void>): void {
-    const token=Symbol(name);this.#background.add(token);
-    void Promise.resolve().then(run).catch(()=>console.error(`작업 실패 (${name})`)).finally(()=>{
-      this.#background.delete(token);
-      if(this.size===0)for(const resolve of this.#idleWaiters.splice(0))resolve();
-    });
+    const token = Symbol(name);
+    this.#background.add(token);
+    void Promise.resolve()
+      .then(run)
+      .catch(() => console.error(`작업 실패 (${name})`))
+      .finally(() => {
+        this.#background.delete(token);
+        if (this.size === 0) for (const resolve of this.#idleWaiters.splice(0)) resolve();
+      });
   }
 
   /**
@@ -61,6 +66,12 @@ export class JobQueue {
     return new Promise((resolve) => this.#idleWaiters.push(resolve));
   }
 
+  /** Matching and queued work only; API responses must not wait for external integrations. */
+  queuedIdle(): Promise<void> {
+    if (this.#queue.length === 0 && this.#running === null) return Promise.resolve();
+    return new Promise((resolve) => this.#queuedIdleWaiters.push(resolve));
+  }
+
   #schedule(): void {
     if (this.#scheduled || this.#running !== null || this.#holds > 0 || this.#queue.length === 0) return;
     this.#scheduled = true;
@@ -83,6 +94,9 @@ export class JobQueue {
       } finally {
         this.#running = null;
       }
+    }
+    if (this.#queue.length === 0 && this.#running === null) {
+      for (const resolve of this.#queuedIdleWaiters.splice(0)) resolve();
     }
     if (this.size === 0) {
       for (const resolve of this.#idleWaiters.splice(0)) resolve();

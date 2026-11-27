@@ -44,6 +44,12 @@ export function MeetingScreen() {
     try {
       const result = await api<MeetingAttendance>('POST', `/api/meetings/${id}/users/${userId}/${kind}`, body);
       setData(result);
+      if (
+        kind === 'checkin' &&
+        (body as { factor?: string; source?: string }).factor === 'location' &&
+        (body as { source?: string }).source === 'demo'
+      )
+        recordDeviceStatus('location', '데모 좌표로 위치 확인 요청 처리', '모의');
       setNotice(
         result.own.status === 'verified'
           ? '출석이 확인되어 예치금이 반환되었습니다.'
@@ -223,9 +229,10 @@ export function MeetingScreen() {
                   onChange={(value, source) => {
                     setCode(value);
                     setCodeSource(source ?? 'typed');
-                    if (source === 'typed') recordDeviceStatus('camera', '직접 코드 입력 · 모의 출석 기록');
+                    if (source === 'typed') recordDeviceStatus('camera', '직접 코드 입력 · 모의 출석 기록', '모의');
                   }}
-                  onStatusChange={(status) =>
+                  onStatusChange={(status) => {
+                    if (status.status === 'idle') return;
                     recordDeviceStatus(
                       'camera',
                       status.status === 'detected'
@@ -237,8 +244,8 @@ export function MeetingScreen() {
                             : status.status === 'starting'
                               ? '카메라 시작 중'
                               : '대기',
-                    )
-                  }
+                    );
+                  }}
                 />
                 <Button
                   disabled={busy || !code || data.own.status !== 'pending'}

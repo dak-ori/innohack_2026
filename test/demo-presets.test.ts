@@ -8,6 +8,8 @@ import { getAttendance } from '../src/server/services/attendance.ts';
 import { getBalances, verifyLedger } from '../src/server/services/ledger.ts';
 import { nextAction, type NextState } from '../src/shared/next-action.ts';
 import { startTestServer } from './helpers.ts';
+import { createWeatherBriefingSource } from '../src/server/integrations/weather/briefing.ts';
+import { createAiProvider } from '../src/server/integrations/ai/provider.ts';
 
 for (const preset of PRESETS)
   test(`preset ${preset.id} has the documented starting state and can reload`, async () => {
@@ -63,6 +65,47 @@ test('preset HTTP switches to featured presenter and demo-off rejects loading', 
     server.app.demoMode = false;
     assert.equal((await client.post('/api/demo/presets', { id: 'offline-normal' })).status, 403);
   } finally {
+    await server.close();
+  }
+});
+
+test('preset HTTP responds while weather and AI background work are still gated', async () => {
+  const server = await startTestServer();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered = false;
+  server.app.weather = createWeatherBriefingSource({
+    now:()=>server.app.clock.now().getTime(),
+    sample: () => ({ temperatureC: 20, precipitationChancePercent: 0, windSpeedMs: 1 }),
+    client: async () => {
+      entered = true;
+      await gate;
+      return { temperatureC: 20, precipitationChancePercent: 0, windSpeedMs: 1 };
+    },
+  });
+  server.app.ai = createAiProvider({
+    config: { apiKey: 'test-only', model: 'gpt-6-luna' },
+    client: async () => {
+      await gate;
+      return { icebreaker: '인사', venue: '장소', weather: '기상', summary: '요약' };
+    },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      server.client().post('/api/demo/presets', { id: 'offline-normal' }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('preset waited for external work')), 2000);
+      }),
+    ]);
+    assert.equal(result.status, 200);
+    assert.equal(entered, true);
+    assert.ok(server.app.jobs.size > 0);
+  } finally {
+    if (timer) clearTimeout(timer);
+    release();
     await server.close();
   }
 });

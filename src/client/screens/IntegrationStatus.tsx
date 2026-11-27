@@ -25,6 +25,25 @@ export function IntegrationStatus() {
     const timer = setInterval(() => void load(), 5000);
     return () => clearInterval(timer);
   }, [load]);
+  const deviceRows = [
+    {
+      name: '기기 위치',
+      ...(devices.location ?? {
+        mode: '실제',
+        detail:
+          typeof navigator.geolocation !== 'undefined'
+            ? '브라우저 지원 · 아직 요청 안 함'
+            : '이 브라우저에서 지원 안 됨',
+      }),
+    },
+    {
+      name: '카메라 QR',
+      ...(devices.camera ?? {
+        mode: '실제',
+        detail: window.isSecureContext ? '보안 연결 · 아직 요청 안 함' : 'HTTPS 연결 필요 · 아직 요청 안 함',
+      }),
+    },
+  ];
   return (
     <Card
       title="외부 연동 상태"
@@ -43,22 +62,17 @@ export function IntegrationStatus() {
         <p>불러오는 중…</p>
       ) : (
         <dl className="facts">
-          {rows.map((r) => (
+          {[...rows, ...deviceRows].map((r) => (
             <div key={r.name}>
               <dt>
-                {r.name} <SourceLabel tone={r.mode === '실제 연결' ? 'real' : 'mock'}>{r.mode}</SourceLabel>
+                {r.name}{' '}
+                <SourceLabel tone={r.mode === '실제 연결' || r.mode === '실제' ? 'real' : 'mock'}>{r.mode}</SourceLabel>
               </dt>
               <dd>{r.detail}</dd>
             </div>
           ))}
         </dl>
       )}
-      <p>
-        기기 위치:{' '}
-        {devices.location ??
-          (typeof navigator.geolocation !== 'undefined' ? '브라우저 지원 · 아직 요청 안 함' : '지원 안 됨')}
-      </p>
-      <p>카메라: {devices.camera ?? (window.isSecureContext ? '보안 연결 · 아직 요청 안 함' : 'HTTPS 연결 필요')}</p>
     </Card>
   );
 }

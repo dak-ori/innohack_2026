@@ -10,6 +10,7 @@ import { runBot } from '../src/server/services/chat-bot.ts';
 import { integrationStatus } from '../src/server/services/integrations.ts';
 import { verifyLedger } from '../src/server/services/ledger.ts';
 import { cancelMeeting } from '../src/server/services/settlement.ts';
+import { checkLive } from '../scripts/check-live.ts';
 
 test('weather integration stores venue briefing, reuses cache and exposes fallback without touching tokens', async () => {
   const app = createIsolatedContext();
@@ -51,8 +52,8 @@ test('weather integration stores venue briefing, reuses cache and exposes fallba
   }
 });
 
-test('manual live CLI with no key exits early without making a weather request', () => {
-  const env = { ...process.env, OPENAI_API_KEY: '', OPENAI_MODEL: '', WEATHER_MODE: 'live' };
+test('manual live CLI with no key and sample weather reports both without network', () => {
+  const env = { ...process.env, OPENAI_API_KEY: '', OPENAI_MODEL: '', WEATHER_MODE: 'sample' };
   const result = spawnSync(process.execPath, ['scripts/check-live.ts'], {
     cwd: new URL('..', import.meta.url),
     env,
@@ -61,7 +62,41 @@ test('manual live CLI with no key exits early without making a weather request',
   });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /no_key/);
-  assert.doesNotMatch(result.stdout, /"integration":"weather"/);
+  assert.match(result.stdout, /"integration":"weather","outcome":"sample"/);
+});
+
+test('live probe checks weather independently of a missing AI key and retains nonzero result', async () => {
+  const reports: unknown[] = [];
+  let calls = 0;
+  const code = await checkLive(
+    { OPENAI_API_KEY: '', WEATHER_MODE: 'live' },
+    {
+      emit: (r) => reports.push(r),
+      weatherClient: async (request) => {
+        calls++;
+        assert.equal(request.marine, true);
+        return { temperatureC: 20, precipitationChancePercent: 0, windSpeedMs: 2, waveHeightM: 0.5 };
+      },
+    },
+  );
+  assert.equal(code, 1);
+  assert.equal(calls, 1);
+  assert.match(JSON.stringify(reports), /no_key/);
+  assert.match(JSON.stringify(reports), /"integration":"weather".*"outcome":"success"/);
+  const failed: unknown[] = [];
+  assert.equal(
+    await checkLive(
+      { OPENAI_API_KEY: '', WEATHER_MODE: 'live' },
+      {
+        emit: (r) => failed.push(r),
+        weatherClient: async () => {
+          throw new WeatherError('network');
+        },
+      },
+    ),
+    1,
+  );
+  assert.match(JSON.stringify(failed), /"integration":"weather".*"errorClass":"network"/);
 });
 
 test('late weather for a replaced venue cannot overwrite the new venue briefing', async () => {
