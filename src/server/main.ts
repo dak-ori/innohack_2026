@@ -5,6 +5,7 @@ import { readConfig } from './config.ts';
 import { createAppContext } from './context.ts';
 import { DEFAULT_DB_PATH } from './db.ts';
 import { processMeetingClock } from './services/settlement.ts';
+import { configureIntegrations } from './services/integrations.ts';
 import { lanAddresses, lanUrls } from './http/lan.ts';
 import { CertificateError, DEFAULT_CERT_DIR, loadOrCreateCertificate, type LocalCertificate } from './http/local-cert.ts';
 import { createAppServer, listen, staticClient, type ClientMiddleware } from './http/server.ts';
@@ -50,6 +51,7 @@ async function certificate(): Promise<LocalCertificate> {
 const tls = config.https ? await certificate() : undefined;
 const client = await clientMiddleware();
 const app = createAppContext({ dbPath: resolve(root, DEFAULT_DB_PATH), realNow: Date.now, demoMode: config.demoMode });
+configureIntegrations(app,process.env);
 const server = createAppServer(app, client, tls);
 const attendanceTimer = setInterval(() => app.jobs.enqueue('meeting-clock', () => processMeetingClock(app), { coalesce: true }), 1000);
 attendanceTimer.unref();

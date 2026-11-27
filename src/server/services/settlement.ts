@@ -53,7 +53,7 @@ function markNoShow(app:AppContext,id:string,userId:string){
 function track(app:AppContext,id:string,userId:string,result:LedgerResult){for(const entry of result.entries)app.db.prepare('INSERT INTO settlement_allocations VALUES (?,?,?)').run(id,userId,entry.id);}
 export function settleMeeting(app:AppContext,id:string):boolean {
  return transaction(app.db,()=>{
-  const meeting=meetingRow(app,id);if(meeting.status!=='confirmed')return false;
+  const meeting=meetingRow(app,id);if(meeting.status!=='confirmed'||app.clock.now().getTime()<Date.parse(meeting.ends_at))return false;
   const all=members(app,id);if(all.some(m=>['pending','unverified','objection_pending'].includes(m.status)))return false;
   const verified=all.filter(m=>m.status==='verified'),missing=all.filter(m=>m.status==='no_show');
   const pool=missing.length*meeting.escrow_amount,totalDistributed=verified.length?Math.floor(pool/verified.length)*verified.length:0;
@@ -111,6 +111,7 @@ function cancel(app:AppContext,meeting:MeetingRow,reason:string){
   tell(app,meeting.id,m.user_id,'meeting_cancelled','모임 취소',`${reason}: 남은 예치금은 모두 반환되며 감점은 없습니다.`);
  }
  app.db.prepare("UPDATE meetings SET status='cancelled' WHERE id=?").run(meeting.id);
+ app.db.prepare("UPDATE attendance SET status='cancelled' WHERE meeting_id=? AND status<>'verified'").run(meeting.id);
  appendMessage(app,meeting.id,{senderId:null,botKey:'meeting_cancelled',body:`모임 취소 · ${reason}. 남은 예치금을 반환했습니다.`,labels:['운영 안내']});
 }
 function changeVenue(app:AppContext,meeting:MeetingRow):boolean {

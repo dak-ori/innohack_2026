@@ -262,6 +262,7 @@ export interface MatchReasons {
 }
 
 export interface MeetingView {
+  aiSummary?: {body:string;source:string;label:string;reason:string|null} | null;
   id: string;
   status: MeetingStatus;
   category: CategoryId;

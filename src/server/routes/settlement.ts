@@ -1,8 +1,12 @@
 import { demoRoute,userRoute,ensureSelf } from '../http/router.ts';
 import { fileObjection,confirmObjection,ruleObjection,correctRuling,cancelMeeting,cancelParticipation,settlementView,processMeetingClock,makeDemoNoShow } from '../services/settlement.ts';
 import { reputation } from '../services/reputation.ts';
+import { attendanceRow } from '../services/attendance.ts';
+import { integrationStatus } from '../services/integrations.ts';
 
 export const settlementRoutes=[
+ userRoute('GET','/api/meetings/:id/summary',c=>{attendanceRow(c.app,c.params.id??'',c.session.userId);return {summary:c.app.db.prepare('SELECT body,source,label,reason FROM meeting_summaries WHERE meeting_id=?').get(c.params.id??'')??null};}),
+ demoRoute('GET','/api/demo/integrations',c=>integrationStatus(c.app)),
  userRoute('GET','/api/meetings/:id/settlement',c=>{processMeetingClock(c.app);return settlementView(c.app,c.params.id??'',c.session.userId);}),
  userRoute('POST','/api/meetings/:id/objection',c=>fileObjection(c.app,c.params.id??'',c.session.userId,c.body)),
  userRoute('POST','/api/meetings/:id/objections/:userId/confirm',c=>confirmObjection(c.app,c.params.id??'',c.session.userId,c.params.userId??'')),

@@ -286,6 +286,12 @@ const MIGRATIONS: readonly string[] = [
     meeting_id TEXT NOT NULL REFERENCES meetings(id), user_id TEXT NOT NULL REFERENCES users(id),
     lat REAL NOT NULL, lng REAL NOT NULL, PRIMARY KEY(meeting_id,user_id)
   );`,
+  `CREATE TABLE meeting_summaries (
+    meeting_id TEXT PRIMARY KEY REFERENCES meetings(id), body TEXT NOT NULL, source TEXT NOT NULL, label TEXT NOT NULL, reason TEXT
+  );
+  CREATE TABLE meeting_weather (
+    meeting_id TEXT PRIMARY KEY REFERENCES meetings(id), briefing TEXT NOT NULL
+  );`,
 ];
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */

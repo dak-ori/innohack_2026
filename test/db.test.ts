@@ -39,6 +39,8 @@ test('schema is applied automatically when the database opens', () => {
     'ruling_corrections',
     'unavailable_venues',
     'demo_locations',
+    'meeting_summaries',
+    'meeting_weather',
   ]);
   db.close();
 });

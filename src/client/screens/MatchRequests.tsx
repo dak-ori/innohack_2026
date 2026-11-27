@@ -7,6 +7,7 @@ import { categoryLabel, districtLabel, requestStatusLabel, waitingReasonLabel } 
 import { consentTerms, reasonLines } from '../../shared/match-text.ts';
 import { formatSeoulDateTime, formatSeoulRange } from '../../shared/time.ts';
 import { Button, Chip, Notice, SourceLabel } from '../components/ui.tsx';
+import { MatchSummary } from '../components/MatchSummary.tsx';
 
 export interface RequestActions {
   busy: boolean;
@@ -86,6 +87,7 @@ function MeetingPanel({ meeting }: { meeting: MeetingView }) {
       <h4>멤버 {meeting.members.length}명</h4>
       <Members meeting={meeting} />
       <h4>매칭 이유</h4>
+      <MatchSummary meetingId={meeting.id}/>
       <ul className="reason-list">
         {reasonLines(meeting.reasons).map((line) => (
           <li key={line.label}>
@@ -94,6 +96,7 @@ function MeetingPanel({ meeting }: { meeting: MeetingView }) {
         ))}
       </ul>
       <p className="muted small">조건과 점수로 계산한 결과입니다. (매칭 점수 {meeting.reasons.score.toFixed(2)})</p>
+      <div className="button-row"><Link className="btn btn-secondary" to={`/meetings/${meeting.id}`}>모임 · 출석</Link><Link className="btn btn-secondary" to={`/chat/${meeting.id}`}>채팅방</Link></div>
     </div>
   );
 }

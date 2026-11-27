@@ -420,7 +420,8 @@ function meetingView(app: AppContext, meetingId: string, viewerId: string): Meet
     venue: meeting.venue_id ? findVenue(app, meeting.venue_id) : null,
     members,
     reasons: JSON.parse(meeting.reasons) as MeetingView['reasons'],
-    escrow: { amount: meeting.escrow_amount, held: meeting.status === 'confirmed' },
+    escrow: { amount: meeting.escrow_amount, held: meeting.status === 'confirmed' && !(app.db.prepare('SELECT returned FROM attendance WHERE meeting_id=? AND user_id=?').get(meetingId,viewerId) as {returned:number}|undefined)?.returned },
+    aiSummary: (app.db.prepare('SELECT body,source,label,reason FROM meeting_summaries WHERE meeting_id=?').get(meetingId) as NonNullable<MeetingView['aiSummary']>|undefined)??null,
   };
 }
 

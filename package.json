@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "scenario": "node src/scenarios/cli.ts",
-    "start:https": "node src/server/main.ts --https"
+    "start:https": "node src/server/main.ts --https",
+    "check:live": "node scripts/check-live.ts"
   },
   "dependencies": {
     "@zxing/library": "^0.23.0",

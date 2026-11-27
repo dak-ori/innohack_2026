@@ -7,6 +7,8 @@ import { RealtimeHub } from './realtime.ts';
 import { preparedSentences, type BotWriter } from './services/bot-sentences.ts';
 import { ensureSeeded } from './services/demo.ts';
 import { initializeAttendance } from './services/attendance.ts';
+import type { createAiProvider } from './integrations/ai/provider.ts';
+import type { createWeatherBriefingSource } from './integrations/weather/briefing.ts';
 
 export interface AppContext {
   db: Db;
@@ -18,6 +20,9 @@ export interface AppContext {
   realtime: RealtimeHub;
   /** The AI manager's text boundary: prepared sentences in this build. */
   botWriter: BotWriter;
+  ai: ReturnType<typeof createAiProvider> | null;
+  weather: ReturnType<typeof createWeatherBriefingSource> | null;
+  generation: number;
 }
 
 export interface ContextOptions {
@@ -38,6 +43,9 @@ export function createAppContext(options: ContextOptions): AppContext {
     jobs: new JobQueue(),
     realtime: new RealtimeHub(),
     botWriter: preparedSentences,
+    ai: null,
+    weather: null,
+    generation: 0,
   };
   ensureSeeded(app);
   for (const row of db.prepare('SELECT id FROM chat_rooms').all() as { id: string }[]) initializeAttendance(app, row.id);

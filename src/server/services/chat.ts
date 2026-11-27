@@ -20,6 +20,7 @@ import { POLICY } from '../policy.ts';
 import type { RealtimeConnection } from '../realtime.ts';
 import { notify } from './notifications.ts';
 import { initializeAttendance } from './attendance.ts';
+import { scheduleMention } from './chat-bot.ts';
 import { ageOf } from './users.ts';
 
 export interface MessageRow {
@@ -253,6 +254,7 @@ export function postMessage(app: AppContext, userId: string, roomId: string, inp
   return transaction(app.db, () => {
     const row = appendMessage(app, roomId, { senderId: userId, botKey: null, body, labels: [] });
     if (!row) throw new Error('a member message always gets a new seq');
+    if(body.includes('@매니저'))scheduleMention(app,roomId,row.seq);
     // My own message is read by me.
     app.db.prepare('UPDATE chat_room_members SET last_read_seq = MAX(last_read_seq, ?) WHERE room_id = ? AND user_id = ?').run(row.seq, roomId, userId);
     return toMessageView(row, userId);

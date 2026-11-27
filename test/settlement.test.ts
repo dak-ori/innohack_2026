@@ -6,11 +6,16 @@ import { attendanceFixture,verifyFixtureMember } from '../src/scenarios/attendan
 import { attendanceRow,checkinWindow,confirmationEnd,meetingRow } from '../src/server/services/attendance.ts';
 import { cancelMeeting,cancelParticipation,confirmObjection,correctRuling,fileObjection,processMeetingClock,ruleObjection,settleMeeting,settlementView } from '../src/server/services/settlement.ts';
 import { getBalances,hold,verifyLedger } from '../src/server/services/ledger.ts';
-import { effectiveManner } from '../src/server/services/reputation.ts';
+import { effectiveManner,reputation } from '../src/server/services/reputation.ts';
 import { getRoom } from '../src/server/services/chat.ts';
 import { settlementScenarios } from '../src/scenarios/settlement.ts';
 
 for(const scenario of settlementScenarios)test(`settlement scenario invariants: ${scenario.id}`,async()=>{const app=createIsolatedContext();try{await scenario.run({app,fact:()=>{}});}finally{app.db.close();}});
+
+test('early ruling keeps settlement cancellable; cancellation clears provisional no-show history',async()=>{
+ const app=createIsolatedContext();try{const {id,users}=await attendanceFixture(app);const meeting=meetingRow(app,id);app.clock.set(new Date(meeting.starts_at));for(const u of users.slice(0,3))verifyFixtureMember(app,id,u.id);app.clock.set(new Date(checkinWindow(meeting).close+1));processMeetingClock(app);fileObjection(app,id,users[3]!.id,{body:'확인 요청'});ruleObjection(app,id,users[3]!.id,{decision:'reject',note:'증빙 없음'});assert.equal(meetingRow(app,id).status,'confirmed');assert.equal(settleMeeting(app,id),false);cancelMeeting(app,id,{reason:'인증 장애'});assert.equal(reputation(app,users[3]!.id).noShow,0);assert.deepEqual(getBalances(app,users[3]!.id),{available:20,escrow:0});assert.equal(verifyLedger(app).ok,true);
+ }finally{app.db.close();}
+});
 
 test('pending objection survives expiry, evidence cannot decide, rejection settles once and corrects all-no-show',async()=>{
  const app=createIsolatedContext();try{

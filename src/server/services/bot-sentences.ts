@@ -32,7 +32,7 @@ export interface BotFacts {
   alternatives: { name: string; district: DistrictId; costKrw: number; worstMinutes: number }[];
   weather: {
     /** Source of the values; this task has only the sample dataset. */
-    source: 'sample';
+    source: 'sample' | 'live';
     /** The venue's district, or for an online meeting the district most members live in. */
     basis: 'venue' | 'members';
     date: string;
@@ -48,7 +48,7 @@ export interface BotFacts {
 export type BotWriter = (facts: BotFacts) => Promise<BotMessages>;
 
 const PREPARED = '준비된 문장';
-const WEATHER_SOURCE_LABEL = { sample: '샘플 기상정보' } as const;
+const WEATHER_SOURCE_LABEL = { sample: '샘플 기상정보', live: '실시간 기상정보' } as const;
 
 /** Short district name, e.g. "해운대구". */
 const place = (id: DistrictId) => districtOf(id).label;

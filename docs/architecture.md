@@ -245,3 +245,13 @@ Validation: offline-normal and online-normal assert balances 20/0 for four users
 Corrections reverse the attributable ledger entries and release the restored escrow atomically. Insufficient recipient balances roll back every token movement, while the attendance ruling and penalty are corrected and an explicit unreturned amount requires manual handling. A repeated correction is a no-op. All-no-show returns have no later token reversal. Member cancellation removes room membership and cancels below-minimum groups; unavailable sample venues are excluded per meeting before selecting the next feasible venue.
 
 Location trust boundary: browser geolocation is client-reported, as required by this web demo's submitted-coordinate contract. `device` identifies the browser API source, not tamper-proof hardware attestation. No anti-spoofing or production proof-of-presence claim is made. Venue names and addresses are synthetic and visibly labeled; the address convention is district + numbered 시연로 + 가상 주소. Operator-set locations are stored separately and only used by an explicit demo location check.
+
+## AI and live integration
+
+The runtime enables the OpenAI text provider from server-side `OPENAI_API_KEY` / `OPENAI_MODEL`; no environment object enters a prompt. Default model is `gpt-6-luna`, verified against the official model documentation and a real Responses call on 2026-11-27. It phrases computed facts only and never controls grouping, attendance or money. The original prepared writer is injected as fallback for missing key, failure and the eight-second deadline. Source labels and the safe failure class are visible.
+
+External work is tracked by `JobQueue.background` so the serial matching/clock queue remains available. The provider serializes requests per room. A generation counter drops results from before a demo reset. Mention replies have a unique key derived from the member message sequence. Summaries are stored separately from the immutable computed reason list.
+
+`WEATHER_MODE=sample` disables external weather. Otherwise Open-Meteo forecast and marine data use only public sample-venue coordinates; sample weather remains the visible fallback. Results cache for 30 demo-clock minutes, reset clears the cache, and room/meeting surfaces retain source and timing metadata. No member coordinates are sent to weather or AI services.
+
+`npm run check:live -- --env <path>` manually loads the supplied environment path, probes configured AI and weather once, prints safe metadata only, and exits nonzero when AI is not configured or either real probe fails. Tests and scenarios never call this with credentials or real networking. The observed successful run is documented in `docs/live-check.md`.

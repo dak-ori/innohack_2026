@@ -2,7 +2,7 @@
 // Routes expose these only while DEMO_MODE is on.
 import type { ClockState } from '../../shared/api.ts';
 import type { AppContext } from '../context.ts';
-import { PRESERVED_ON_RESET, tableNames, transaction } from '../db.ts';
+import { afterCommit, PRESERVED_ON_RESET, tableNames, transaction } from '../db.ts';
 import { validationError } from '../http/errors.ts';
 import { insertSeed, insertSeedPool } from '../seed.ts';
 import { processMeetingClock } from './settlement.ts';
@@ -23,6 +23,7 @@ export function resetDemo(app: AppContext): void {
     insertSeed(app.db);
     insertSeedPool(app);
     app.db.exec('DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)');
+    afterCommit(app.db,()=>{app.generation+=1;app.weather?.clear();app.realtime.closeAll();});
   });
 }
 

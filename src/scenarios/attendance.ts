@@ -5,10 +5,11 @@ import { balancesOf,dayKey,factLedger,fixtureUser,form,requestOf } from './match
 import { registerRequest } from '../server/services/match-requests.ts';
 import { demoAttendance,getAttendance,meetingRow,offlineCheckin,onlinePresence,closeAttendance } from '../server/services/attendance.ts';
 
-export async function attendanceFixture(app:AppContext,category:CategoryId='futsal',labels=['A','B','C','D']){
+export async function attendanceFixture(app:AppContext,category:CategoryId='futsal',labels=['A','B','C','D'],settle=true){
  const users=labels.map(label=>fixtureUser(app,label,{tokens:20}));const windows=[{date:dayKey(app,3),start:'19:00',end:'22:00'}];
  for(const u of users)registerRequest(app,u.id,form(app,u,category,{windows,sizeMin:users.length,sizeMax:users.length}));
- await app.jobs.idle();const meeting=requestOf(app,users[0]!,category).meeting;check(meeting !== null,'group missing');
+ if(settle)await app.jobs.idle();else for(let n=0;!requestOf(app,users[0]!,category).meeting;n++){check(n<1000,'matching blocked');await new Promise(r=>setImmediate(r));}
+ const meeting=requestOf(app,users[0]!,category).meeting;check(meeting !== null,'group missing');
  return {users,id:meeting.id};
 }
 export function verifyFixtureMember(app:AppContext,id:string,userId:string){

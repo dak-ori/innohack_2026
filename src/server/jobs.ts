@@ -13,6 +13,16 @@ export class JobQueue {
   #holds = 0;
   #idleWaiters: (() => void)[] = [];
   #scheduled = false;
+  #background = new Set<symbol>();
+
+  /** Track slow external work without blocking matching or clock jobs. Callers own room ordering. */
+  background(name: string, run: () => Promise<void>): void {
+    const token=Symbol(name);this.#background.add(token);
+    void Promise.resolve().then(run).catch(()=>console.error(`작업 실패 (${name})`)).finally(()=>{
+      this.#background.delete(token);
+      if(this.size===0)for(const resolve of this.#idleWaiters.splice(0))resolve();
+    });
+  }
 
   /**
    * Queues `run`. With `coalesce`, a job of the same name that is still waiting to start absorbs
@@ -30,7 +40,7 @@ export class JobQueue {
   }
 
   get size(): number {
-    return this.#queue.length + (this.#running === null ? 0 : 1);
+    return this.#queue.length + (this.#running === null ? 0 : 1) + this.#background.size;
   }
 
   /** Keeps queued jobs from starting until the returned release function is called. */

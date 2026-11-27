@@ -1,14 +1,16 @@
 // The AI manager bot's room-opening job (FR-07, NFR-04). Confirming a meeting only queues this job;
 // it never waits for it. The job computes the facts (meeting, 샘플 시설, 샘플 이동시간, 샘플 기상정보),
 // hands them to `app.botWriter` — the single text boundary — and posts the three messages in order.
-import type { MatchConditions } from '../../shared/api.ts';
+import type { MatchConditions, MatchReasons } from '../../shared/api.ts';
+import { reasonLines } from '../../shared/match-text.ts';
+import { AI_FAILURE_LABELS } from '../integrations/ai/contracts.ts';
 import { categoryOf, type CategoryId, type DistrictId } from '../../shared/domain.ts';
 import { seoulDateKey } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
 import { afterCommit, transaction } from '../db.ts';
 import { POLICY } from '../policy.ts';
 import { sampleWeather } from '../sample-weather.ts';
-import { BOT_MESSAGE_KINDS, type BotFacts } from './bot-sentences.ts';
+import { BOT_MESSAGE_KINDS, type BotFacts, type BotMessages } from './bot-sentences.ts';
 import { appendMessage, roomExists } from './chat.ts';
 import { rankVenues } from './match-engine.ts';
 import { listVenues, travelLookup } from './places.ts';
@@ -80,18 +82,61 @@ function mostCommon<T>(values: readonly T[]): T {
 }
 
 /** Writes and posts the three room-opening messages; a message already posted is not repeated. */
-export async function runBot(app: AppContext, roomId: string): Promise<void> {
-  if (!roomExists(app, roomId)) return; // the demo was reset since the job was queued
-  const messages = await app.botWriter(botFacts(app, roomId));
+export async function runBot(app: AppContext, roomId: string, generation=app.generation): Promise<void> {
+  if (generation!==app.generation || !roomExists(app, roomId)) return;
+  const facts=await currentFacts(app,roomId,generation);
+  if(generation!==app.generation||!roomExists(app,roomId))return;
+  const reasons=computedReasons(app,roomId);
+  let messages:BotMessages;
+  let summary:{body:string;source:string;label:string;reason:string|null}|null=null;
+  if(app.ai){
+    const result=await app.ai.opening(roomId,{facts,reasons},async()=>{const prepared=await app.botWriter(facts);return {icebreaker:prepared.icebreaker.body,venue:prepared.venue.body,weather:prepared.weather.body,summary:reasons.join(' ')};});
+    const sourceLabels=factLabels(facts);
+    messages=Object.fromEntries(BOT_MESSAGE_KINDS.map(kind=>[kind,{body:result.text[kind],labels:[result.label,...sourceLabels[kind],...(result.reason?[AI_FAILURE_LABELS[result.reason]]:[])]}])) as BotMessages;
+    summary={body:result.text.summary,source:result.source,label:result.label,reason:result.reason};
+  }else messages=await app.botWriter(facts);
   transaction(app.db, () => {
-    if (!roomExists(app, roomId)) return;
+    if (generation!==app.generation || !roomExists(app, roomId)) return;
     for (const kind of BOT_MESSAGE_KINDS) {
       appendMessage(app, roomId, { senderId: null, botKey: kind, body: messages[kind].body, labels: messages[kind].labels });
     }
+    if(summary)app.db.prepare('INSERT OR IGNORE INTO meeting_summaries VALUES (?,?,?,?,?)').run(roomId,summary.body,summary.source,summary.label,summary.reason);
   });
 }
 
 /** Queues the bot job once the transaction that opened the room commits. */
 export function scheduleBot(app: AppContext, roomId: string): void {
-  afterCommit(app.db, () => app.jobs.enqueue(`chat-bot:${roomId}`, () => runBot(app, roomId)));
+  const generation=app.generation;
+  afterCommit(app.db, () => app.jobs.enqueue(`chat-bot:${roomId}`, () => app.jobs.background(`chat-bot:${roomId}`,()=>runBot(app,roomId,generation))));
+}
+
+function computedReasons(app:AppContext,roomId:string):string[]{
+ const row=app.db.prepare('SELECT reasons FROM meetings WHERE id=?').get(roomId) as {reasons:string};
+ return reasonLines(JSON.parse(row.reasons) as MatchReasons).map(r=>`${r.label}: ${r.text}`);
+}
+function factLabels(facts:BotFacts){return {icebreaker:[],venue:facts.online?['모의 세션']:['샘플 시설','샘플 이동시간'],weather:[facts.weather.source==='live'?'실시간 기상정보':'샘플 기상정보']} as const;}
+async function currentFacts(app:AppContext,roomId:string,generation:number):Promise<BotFacts>{
+ const facts=botFacts(app,roomId);
+ if(app.weather&&facts.venue){
+  const venue=app.db.prepare('SELECT v.lat,v.lng FROM venues v JOIN meetings m ON m.venue_id=v.id WHERE m.id=?').get(roomId) as {lat:number;lng:number};
+  const briefing=await app.weather.get({latitude:venue.lat,longitude:venue.lng,meetingStart:facts.startsAt,marine:facts.marine});
+  if(generation===app.generation&&roomExists(app,roomId))app.db.prepare('INSERT INTO meeting_weather VALUES (?,?) ON CONFLICT(meeting_id) DO UPDATE SET briefing=excluded.briefing').run(roomId,JSON.stringify(briefing));
+  facts.weather={...facts.weather,source:briefing.source,temperatureC:briefing.values.temperatureC,precipitationChancePct:briefing.values.precipitationChancePercent,windMs:briefing.values.windSpeedMs,waveHeightM:briefing.values.waveHeightM??null};
+ }
+ return facts;
+}
+export function scheduleMention(app:AppContext,roomId:string,seq:number):void{
+ const generation=app.generation;
+ afterCommit(app.db,()=>app.jobs.background(`manager-reply:${roomId}:${seq}`,async()=>{
+  if(generation!==app.generation||!roomExists(app,roomId))return;
+  const key=`mention:${seq}`;
+  if(app.db.prepare('SELECT 1 FROM chat_messages WHERE room_id=? AND bot_key=?').get(roomId,key))return;
+  const facts=await currentFacts(app,roomId,generation);
+  if(generation!==app.generation||!roomExists(app,roomId))return;
+  const recent=app.db.prepare('SELECT COALESCE(u.nickname,\'AI 매니저\') AS nickname,m.body FROM chat_messages m LEFT JOIN users u ON u.id=m.sender_id WHERE m.room_id=? AND m.seq<=? ORDER BY m.seq DESC LIMIT 12').all(roomId,seq) as {nickname:string;body:string}[];
+  const prepared=async()=>({reply:`${facts.venue?`장소는 ${facts.venue.name}입니다.`:'앱 안 모의 세션에서 만나요.'} 모임 화면에서 일정과 출석 확인 방식을 확인해 주세요. 개인별 약속은 이 채팅방에서 함께 정해 주세요.`});
+  const result=app.ai?await app.ai.reply(roomId,{facts,reasons:computedReasons(app,roomId),recentMessages:recent.reverse()},prepared):{source:'prepared',label:'준비된 문장',reason:'no_key' as const,text:await prepared()};
+  if(generation!==app.generation||!roomExists(app,roomId))return;
+  appendMessage(app,roomId,{senderId:null,botKey:key,body:result.text.reply,labels:[result.label,...(result.reason?[AI_FAILURE_LABELS[result.reason]]:[])]});
+ }));
 }
