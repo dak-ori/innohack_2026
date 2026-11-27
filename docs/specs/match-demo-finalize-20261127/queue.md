@@ -1,0 +1,1 @@
+- [ ] match-demo-finalize-20261127.t01-assembled [Formal assembled recovery of t04 through t10 and local handoff](docs/specs/match-demo-finalize-20261127/t01-assembled/spec.md)
