@@ -9,12 +9,12 @@ import { demoLedger, resolveRefund } from '../services/wallet.ts';
 // Demo control panel (/demo). Every route here is refused with 403 when DEMO_MODE is off.
 export const demoRoutes = [
   demoRoute('GET', '/api/demo/users', ({ app }) => ({ users: listUsers(app) })),
-  demoRoute('POST', '/api/demo/switch-user', ({ app, body, res, session: current }) => {
+  demoRoute('POST', '/api/demo/switch-user', ({ app, body, req, res, session: current }) => {
     const userId = (body as { userId?: unknown } | undefined)?.userId;
     if (typeof userId !== 'string') throw validationError({ userId: '전환할 사용자를 선택해 주세요.' });
     const session = createSession(app, userId, null);
     if (current) deleteSession(app, current.id);
-    res.setHeader('Set-Cookie', sessionCookie(session.id));
+    res.setHeader('Set-Cookie', sessionCookie(req, session.id));
     return sessionResponse(app, session);
   }),
   demoRoute('POST', '/api/demo/reset', ({ app }) => {

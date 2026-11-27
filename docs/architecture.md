@@ -9,7 +9,7 @@ This document is the contract later tasks follow. Extend it when you add a conve
 | Runtime | Node.js ≥ 24, ESM (`"type": "module"`) | Server, tests and scenarios run TypeScript **directly** through Node's built-in type stripping. No transpile step, no `tsx`. |
 | Language | TypeScript 7, `strict`, `erasableSyntaxOnly` | Erasable syntax only: no `enum`, no `namespace`, no constructor parameter properties. Relative imports carry the `.ts` extension. Use `import type` for types (`verbatimModuleSyntax`). |
 | Client | React 19 + React Router 8 (declarative `<Routes>`), built with Vite 8 | Plain CSS in `src/client/styles.css`; no CSS framework, no state library. |
-| HTTP | `node:http` with a small router (`src/server/http/router.ts`) | JSON API under `/api`. The same server serves the client. WebSocket (added by t04) must attach to this server's `upgrade` event and reuse the session cookie. |
+| HTTP | `node:http`, or `node:https` with `--https`, and a small router (`src/server/http/router.ts`) | JSON API under `/api`. `createAppServer(app, client, tls?)` builds the one server for both (`AppServer`); the same server serves the client. WebSocket (added by t04) must attach to this server's `upgrade` event (both server kinds emit it) and reuse the session cookie. |
 | Static files | `sirv` (production), Vite middleware (`npm run dev`) | One port in both modes. |
 | Database | SQLite via built-in `node:sqlite` (`DatabaseSync`) | Synchronous API. The ExperimentalWarning on Node 24 is expected. |
 | Tests | Node's built-in test runner (`node --test`) | `test/**/*.test.ts`. |
@@ -37,7 +37,8 @@ src/server/
   seed.ts                  Deterministic seed data and the seeded waiting pool
   seed-places.ts           샘플 시설 (venues) and the 샘플 이동시간 table
   policy.ts                Policy settings (POLICY) with their documented defaults
-  http/                    router (access levels), errors, cookies, server, LAN addresses
+  http/                    router (access levels), errors, cookies, server, LAN addresses,
+                           local-cert (self-signed certificate for --https)
   routes/                  One file per feature, each exporting a route list; registered in routes/index.ts
   services/                Business logic. Routes and scenarios call these; nothing else touches tables.
 src/scenarios/             Scenario runner (cli.ts), registry, one file per scenario
@@ -72,7 +73,7 @@ Errors: throw `HttpError` (or the helpers `unauthenticated`, `forbidden`, `notFo
 5. Return a JSON-serializable value (200). Add its shape to `src/shared/api.ts` when the client uses it.
 6. Test 401, 403 and the happy path over HTTP (see Tests).
 
-Sessions are server-side rows in `sessions`, referenced by the `sid` cookie (HttpOnly, SameSite=Lax, not Secure because the LAN demo is plain HTTP).
+Sessions are server-side rows in `sessions`, referenced by the `sid` cookie (HttpOnly, SameSite=Lax; `Secure` only when the request arrived over TLS, because the LAN demo is plain HTTP).
 
 ### Database, schema and the transaction helper
 
@@ -226,3 +227,5 @@ The HTTP server upgrades `/api/ws` with the same session cookie and same-origin 
 `services/notifications.ts` persists open-string event types and broadcasts only to that user's connections after commit. Read marking and the notification list use authenticated owner routes. The global bell and 알림함 visibly identify the mock push integration.
 
 `services/chat-bot.ts` schedules prepared text generation on the existing job queue after room creation commits. `BotWriter` receives only computed meeting facts; the room and member messages remain available while generation is pending. Unique bot keys prevent duplicate openings. Labels distinguish prepared sentences, sample venue/travel and sample weather. No external text service is called by the default writer.
+- `--https` (`npm run start:https`, built client only; refused with `--dev`) binds `0.0.0.0`, serves the same app through `node:https` and prints `HTTPS https://<ip>:<port>` per LAN address plus `https://localhost:<port>`. It never falls back to HTTP and sends no HSTS (that would also pin the plain-HTTP LAN mode on the same address to HTTPS).
+- The certificate (`src/server/http/local-cert.ts`, generated with the `selfsigned` package through Node's WebCrypto) lives in the git-ignored `data/https/` (`key.pem` written 0600, `cert.pem`). ECDSA P-256 / SHA-256, CA:false, serverAuth, subject alternative names `localhost`, `127.0.0.1`, `::1` and every LAN IPv4 address; valid 30 days from one hour before creation. At start a matching, unexpired certificate that names every current address is reused; one that expires within a day, is not yet valid or misses an address is replaced. A missing half, unreadable PEM or key that does not match the certificate stops the server with a Korean message naming the folder to delete (never the file contents). Validity uses real wall-clock time from `main.ts`, not the demo clock, because browsers check it against their own clocks. Nothing installs or trusts the certificate anywhere; TLS verification is never weakened globally (tests trust the generated certificate as their CA, and disable verification on exactly one request).

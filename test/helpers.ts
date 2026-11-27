@@ -1,7 +1,7 @@
 // Test helpers: an isolated app on a free port and a cookie-keeping JSON client.
 import type { AddressInfo } from 'node:net';
 import { createIsolatedContext, type AppContext } from '../src/server/context.ts';
-import { createAppServer } from '../src/server/http/server.ts';
+import { createAppServer, listen } from '../src/server/http/server.ts';
 
 export interface TestServer {
   app: AppContext;
@@ -14,10 +14,7 @@ export interface TestServer {
 export async function startTestServer(options: { demoMode?: boolean; host?: string } = {}): Promise<TestServer> {
   const app = createIsolatedContext({ demoMode: options.demoMode ?? true });
   const server = createAppServer(app);
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, options.host ?? '127.0.0.1', resolve);
-  });
+  await listen(server, 0, options.host ?? '127.0.0.1');
   const { port } = server.address() as AddressInfo;
   return {
     app,

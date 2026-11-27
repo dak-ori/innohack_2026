@@ -9,6 +9,8 @@ export interface AppConfig {
   dev: boolean;
   /** `--lan`: bind all interfaces and print the LAN addresses. */
   lan: boolean;
+  /** `--https`: like `--lan`, but over TLS with a local self-signed certificate (built client only). */
+  https: boolean;
 }
 
 export const DEFAULT_PORT = 3000;
@@ -16,12 +18,18 @@ export const DEFAULT_HOST = 'localhost';
 
 export function readConfig(env: NodeJS.ProcessEnv, argv: readonly string[]): AppConfig {
   const lan = argv.includes('--lan');
+  const https = argv.includes('--https');
+  const dev = argv.includes('--dev');
+  if (https && dev) {
+    throw new Error('--https serves the built client only; run `npm run build` and then `npm run start:https`');
+  }
   return {
     port: parsePort(env.PORT),
-    host: lan ? '0.0.0.0' : env.HOST || DEFAULT_HOST,
+    host: lan || https ? '0.0.0.0' : env.HOST || DEFAULT_HOST,
     demoMode: parseDemoMode(env.DEMO_MODE),
-    dev: argv.includes('--dev'),
+    dev,
     lan,
+    https,
   };
 }
 

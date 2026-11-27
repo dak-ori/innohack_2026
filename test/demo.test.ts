@@ -23,7 +23,7 @@ test('DEMO_MODE defaults to on and accepts only on/off values', () => {
 });
 
 test('config: HOST defaults to localhost, --lan binds all interfaces, PORT is validated', () => {
-  assert.deepEqual(readConfig({}, []), { port: 3000, host: 'localhost', demoMode: true, dev: false, lan: false });
+  assert.deepEqual(readConfig({}, []), { port: 3000, host: 'localhost', demoMode: true, dev: false, lan: false, https: false });
   assert.equal(readConfig({ HOST: '127.0.0.1', PORT: '8080' }, []).host, '127.0.0.1');
   assert.equal(readConfig({ HOST: '127.0.0.1' }, ['--lan']).host, '0.0.0.0');
   assert.throws(() => readConfig({ PORT: 'abc' }, []));

@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { TLSSocket } from 'node:tls';
 
 export const SESSION_COOKIE = 'sid';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
@@ -19,8 +20,14 @@ export function readCookie(req: IncomingMessage, name: string): string | undefin
   return undefined;
 }
 
-/** HttpOnly and SameSite=Lax. Not Secure: the demo is served over plain HTTP on the LAN. */
-export const sessionCookie = (sessionId: string): string =>
-  `${SESSION_COOKIE}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}`;
+/**
+ * HttpOnly and SameSite=Lax. Secure only when the request came over TLS (`npm run start:https`):
+ * the LAN demo is plain HTTP, where a Secure cookie would never be sent back.
+ */
+export const sessionCookie = (req: IncomingMessage, sessionId: string): string =>
+  `${SESSION_COOKIE}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}${secureFlag(req)}`;
 
-export const clearedSessionCookie = (): string => `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export const clearedSessionCookie = (req: IncomingMessage): string =>
+  `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag(req)}`;
+
+const secureFlag = (req: IncomingMessage): string => (req.socket instanceof TLSSocket ? '; Secure' : '');

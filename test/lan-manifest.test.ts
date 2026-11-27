@@ -18,10 +18,13 @@ test('the server bound to all interfaces answers /api/health with 200', async ()
   }
 });
 
-test('LAN URLs are non-internal IPv4 http addresses with the port', () => {
-  for (const url of lanUrls(4321)) {
-    assert.match(url, /^http:\/\/\d{1,3}(\.\d{1,3}){3}:4321$/);
-    assert.ok(!url.startsWith('http://127.'));
+test('LAN URLs are non-internal IPv4 addresses with the protocol and port', () => {
+  for (const protocol of ['http', 'https'] as const) {
+    for (const url of lanUrls(4321, protocol)) {
+      assert.match(url, /^https?:\/\/\d{1,3}(\.\d{1,3}){3}:4321$/);
+      assert.ok(url.startsWith(`${protocol}://`));
+      assert.ok(!url.startsWith(`${protocol}://127.`));
+    }
   }
 });
 
