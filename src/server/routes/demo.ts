@@ -1,0 +1,26 @@
+import { sessionCookie } from '../http/cookies.ts';
+import { demoRoute } from '../http/router.ts';
+import { validationError } from '../http/errors.ts';
+import { createSession, deleteSession, sessionResponse } from '../services/auth.ts';
+import { advanceClock, clockState, resetDemo, setClock } from '../services/demo.ts';
+import { listUsers } from '../services/users.ts';
+
+// Demo control panel (/demo). Every route here is refused with 403 when DEMO_MODE is off.
+export const demoRoutes = [
+  demoRoute('GET', '/api/demo/users', ({ app }) => ({ users: listUsers(app) })),
+  demoRoute('POST', '/api/demo/switch-user', ({ app, body, res, session: current }) => {
+    const userId = (body as { userId?: unknown } | undefined)?.userId;
+    if (typeof userId !== 'string') throw validationError({ userId: '전환할 사용자를 선택해 주세요.' });
+    const session = createSession(app, userId, null);
+    if (current) deleteSession(app, current.id);
+    res.setHeader('Set-Cookie', sessionCookie(session.id));
+    return sessionResponse(app, session);
+  }),
+  demoRoute('POST', '/api/demo/reset', ({ app }) => {
+    resetDemo(app);
+    return clockState(app);
+  }),
+  demoRoute('GET', '/api/demo/clock', ({ app }) => clockState(app)),
+  demoRoute('POST', '/api/demo/clock/advance', ({ app, body }) => advanceClock(app, body)),
+  demoRoute('POST', '/api/demo/clock/set', ({ app, body }) => setClock(app, body)),
+];

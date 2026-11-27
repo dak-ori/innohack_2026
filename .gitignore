@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Local database (data/app.db and its WAL/SHM files)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets — never commit; copy .env.example instead
+.env
+.env.*
+!.env.example
+
+# Loop evidence and tool residue
+.devlyn/
+*.log

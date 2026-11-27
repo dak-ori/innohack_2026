@@ -1,0 +1,39 @@
+// The application context every service receives: database, demo clock and demo-mode flag.
+// The HTTP routes and the scenario runner build the same context, so both go through the same services.
+import { createClock, type Clock } from './clock.ts';
+import { openDatabase, type Db } from './db.ts';
+import { ensureSeeded } from './services/demo.ts';
+
+export interface AppContext {
+  db: Db;
+  clock: Clock;
+  demoMode: boolean;
+}
+
+export interface ContextOptions {
+  /** SQLite file path, or ':memory:' for an isolated database. */
+  dbPath: string;
+  /** Real-time source for the demo clock. */
+  realNow: () => number;
+  demoMode: boolean;
+}
+
+/** Opens the database, applies the schema and loads the seed if the database is empty. */
+export function createAppContext(options: ContextOptions): AppContext {
+  const db = openDatabase(options.dbPath);
+  const app: AppContext = { db, clock: createClock(db, options.realNow), demoMode: options.demoMode };
+  ensureSeeded(app);
+  return app;
+}
+
+/** Fixed "real" time used by tests and scenarios: 2026-11-28 09:00 Asia/Seoul. */
+export const FIXED_DEMO_EPOCH = Date.parse('2026-11-28T00:00:00.000Z');
+
+/** A fresh in-memory, seeded context with a frozen clock — for tests and scenarios. */
+export function createIsolatedContext(options: { demoMode?: boolean; realNow?: () => number } = {}): AppContext {
+  return createAppContext({
+    dbPath: ':memory:',
+    realNow: options.realNow ?? (() => FIXED_DEMO_EPOCH),
+    demoMode: options.demoMode ?? true,
+  });
+}

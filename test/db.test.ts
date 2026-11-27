@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import type { HealthResponse } from '../src/shared/api.ts';
+import { FIXED_DEMO_EPOCH, createIsolatedContext } from '../src/server/context.ts';
+import { openDatabase, tableNames, transaction } from '../src/server/db.ts';
+import { startTestServer } from './helpers.ts';
+
+const countState = (db: ReturnType<typeof openDatabase>) =>
+  (db.prepare('SELECT COUNT(*) AS n FROM app_state').get() as { n: number }).n;
+
+test('schema is applied automatically when the database opens', () => {
+  const db = openDatabase(':memory:');
+  assert.deepEqual(tableNames(db), ['app_state', 'users', 'user_interests', 'sessions']);
+  db.close();
+});
+
+test('transaction commits every write together', () => {
+  const db = openDatabase(':memory:');
+  transaction(db, () => {
+    db.prepare("INSERT INTO app_state (key, value) VALUES ('a', '1')").run();
+    db.prepare("INSERT INTO app_state (key, value) VALUES ('b', '2')").run();
+  });
+  assert.equal(countState(db), 2);
+  db.close();
+});
+
+test('transaction rolls back every write when the callback throws', () => {
+  const db = openDatabase(':memory:');
+  assert.throws(
+    () =>
+      transaction(db, () => {
+        db.prepare("INSERT INTO app_state (key, value) VALUES ('a', '1')").run();
+        db.prepare("INSERT INTO app_state (key, value) VALUES ('b', '2')").run();
+        throw new Error('boom');
+      }),
+    /boom/,
+  );
+  assert.equal(countState(db), 0, 'nothing may be written');
+  assert.equal(db.isTransaction, false);
+  db.close();
+});
+
+test('a nested transaction rolls back only its own writes; an outer failure rolls back everything', () => {
+  const db = openDatabase(':memory:');
+  transaction(db, () => {
+    db.prepare("INSERT INTO app_state (key, value) VALUES ('outer', '1')").run();
+    assert.throws(() =>
+      transaction(db, () => {
+        db.prepare("INSERT INTO app_state (key, value) VALUES ('inner', '1')").run();
+        throw new Error('inner failure');
+      }),
+    );
+  });
+  assert.deepEqual(db.prepare('SELECT key FROM app_state').all().map((r) => r.key), ['outer']);
+
+  assert.throws(() =>
+    transaction(db, () => {
+      transaction(db, () => db.prepare("INSERT INTO app_state (key, value) VALUES ('x', '1')").run());
+      throw new Error('outer failure');
+    }),
+  );
+  assert.equal(countState(db), 1);
+  db.close();
+});
+
+test('an async transaction callback is refused and rolled back', () => {
+  const db = openDatabase(':memory:');
+  assert.throws(
+    () =>
+      transaction(db, () => {
+        db.prepare("INSERT INTO app_state (key, value) VALUES ('a', '1')").run();
+        return Promise.resolve();
+      }),
+    /synchronous/,
+  );
+  assert.equal(countState(db), 0);
+  db.close();
+});
+
+test('GET /api/health returns ok with the demo-mode flag and the demo time', async () => {
+  const server = await startTestServer();
+  after(() => server.close());
+  const res = await server.client().get<HealthResponse>('/api/health');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true, demoMode: true, now: new Date(FIXED_DEMO_EPOCH).toISOString() });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
+test('unknown API paths return a JSON 404 and wrong methods 405', async () => {
+  const server = await startTestServer();
+  after(() => server.close());
+  const client = server.client();
+  assert.equal((await client.get('/api/nope')).status, 404);
+  assert.equal((await client.post('/api/health')).status, 405);
+});
+
+test('isolated contexts do not share data', () => {
+  const a = createIsolatedContext();
+  const b = createIsolatedContext();
+  a.db.prepare("UPDATE users SET nickname = '격리확인' WHERE id = 'u01'").run();
+  const row = b.db.prepare("SELECT nickname FROM users WHERE id = 'u01'").get() as { nickname: string };
+  assert.notEqual(row.nickname, '격리확인');
+  a.db.close();
+  b.db.close();
+});

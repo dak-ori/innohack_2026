@@ -1,0 +1,238 @@
+// Demo control panel v1 (/demo): 사용자 전환, 시간 넘기기, 초기화. Works logged in or out.
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { categoryLabel, districtLabel, genderLabel } from '../../shared/domain.ts';
+import type { ClockState, SessionResponse, UserProfile } from '../../shared/api.ts';
+import { formatSeoulDateTime } from '../../shared/time.ts';
+import { api, ApiError, errorMessage } from '../api.ts';
+import { Button, Card, Chip, Field, Notice, PageHeader, SourceLabel } from '../components/ui.tsx';
+import { useSession } from '../session.tsx';
+
+const QUICK_ADVANCE = [
+  { label: '+15분', minutes: 15 },
+  { label: '+1시간', minutes: 60 },
+  { label: '+3시간', minutes: 180 },
+  { label: '+1일', minutes: 1440 },
+] as const;
+
+function offsetText(offsetMs: number): string {
+  if (offsetMs === 0) return '실제 시간과 같음';
+  const minutes = Math.round(Math.abs(offsetMs) / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = minutes % 60;
+  const parts = [days && `${days}일`, hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(' ') || '1분 미만';
+  return `실제 시간보다 ${parts} ${offsetMs > 0 ? '앞섬' : '늦음'}`;
+}
+
+/** "2026-11-28T09:00" in Asia/Seoul, for <input type="datetime-local">. */
+function toSeoulInputValue(iso: string): string {
+  const seoul = new Date(Date.parse(iso) + 9 * 3_600_000);
+  return seoul.toISOString().slice(0, 16);
+}
+
+export function DemoPanel() {
+  const { state, refresh } = useSession();
+  const demoMode = state.status === 'ready' && state.demoMode;
+  const currentUserId = state.status === 'ready' ? state.session?.user.id : undefined;
+
+  const [clock, setClock] = useState<ClockState | null>(null);
+  const [users, setUsers] = useState<UserProfile[] | null>(null);
+  const [query, setQuery] = useState('');
+  const [customMinutes, setCustomMinutes] = useState('30');
+  const [setAt, setSetAt] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    const [clockState, list] = await Promise.all([
+      api<ClockState>('GET', '/api/demo/clock'),
+      api<{ users: UserProfile[] }>('GET', '/api/demo/users'),
+    ]);
+    setClock(clockState);
+    setUsers(list.users);
+  }, []);
+
+  useEffect(() => {
+    if (!demoMode) return;
+    load().catch((e: unknown) => setMessage({ tone: 'error', text: errorMessage(e) }));
+    // Demo time keeps moving with real time; refresh the display periodically.
+    const timer = setInterval(() => {
+      api<ClockState>('GET', '/api/demo/clock').then(setClock, (e: unknown) => setMessage({ tone: 'error', text: errorMessage(e) }));
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [demoMode, load]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!users || !q) return users ?? [];
+    return users.filter((u) =>
+      [u.nickname, u.id, districtLabel(u.district), ...u.interests.map((i) => categoryLabel(i.category))]
+        .join(' ')
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [users, query]);
+
+  async function run(action: () => Promise<string>) {
+    setBusy(true);
+    setMessage(null);
+    setFieldErrors({});
+    try {
+      setMessage({ tone: 'success', text: await action() });
+    } catch (error) {
+      if (error instanceof ApiError) setFieldErrors(error.fields);
+      setMessage({ tone: 'error', text: errorMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const advance = (minutes: number) =>
+    run(async () => {
+      const next = await api<ClockState>('POST', '/api/demo/clock/advance', { minutes });
+      setClock(next);
+      return `시간을 ${minutes.toLocaleString('ko-KR')}분 넘겼습니다. 현재 데모 시각: ${formatSeoulDateTime(next.now)}`;
+    });
+
+  function submitCustom(event: FormEvent) {
+    event.preventDefault();
+    void advance(Number(customMinutes));
+  }
+
+  function submitSetAt(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      // datetime-local has no zone; the panel works in Asia/Seoul (UTC+9, no daylight saving).
+      const next = await api<ClockState>('POST', '/api/demo/clock/set', { at: setAt ? `${setAt}:00+09:00` : '' });
+      setClock(next);
+      return `데모 시각을 ${formatSeoulDateTime(next.now)}(으)로 지정했습니다.`;
+    });
+  }
+
+  const switchUser = (user: UserProfile) =>
+    run(async () => {
+      await api<SessionResponse>('POST', '/api/demo/switch-user', { userId: user.id });
+      await refresh();
+      return `${user.nickname}(으)로 전환했습니다.`;
+    });
+
+  const reset = () =>
+    run(async () => {
+      setConfirmReset(false);
+      await api<ClockState>('POST', '/api/demo/reset');
+      await Promise.all([load(), refresh()]);
+      return '초기 데이터로 되돌리고 시간을 실제 시간으로 맞췄습니다.';
+    });
+
+  if (!demoMode) {
+    return (
+      <div className="screen narrow">
+        <PageHeader title="데모 패널" />
+        <Notice tone="error">데모 모드가 꺼져 있어 데모 패널을 사용할 수 없습니다. (DEMO_MODE=on으로 서버를 다시 시작하세요)</Notice>
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen">
+      <PageHeader title="데모 패널" description="시연 진행용 도구입니다. 실제 서비스에는 없는 화면입니다." />
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+      <div className="grid">
+        <Card title="시간 넘기기">
+          <p className="clock-now">{clock ? formatSeoulDateTime(clock.now) : '불러오는 중…'}</p>
+          <p className="muted small">{clock ? `데모 시각 (Asia/Seoul) · ${offsetText(clock.offsetMs)}` : ''}</p>
+          <div className="button-row">
+            {QUICK_ADVANCE.map((q) => (
+              <Button key={q.minutes} variant="secondary" disabled={busy} onClick={() => void advance(q.minutes)}>
+                {q.label}
+              </Button>
+            ))}
+          </div>
+          <form className="inline-form" onSubmit={submitCustom}>
+            <Field label="직접 입력 (분)" htmlFor="demo-minutes" error={fieldErrors.minutes}>
+              <input id="demo-minutes" inputMode="numeric" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} />
+            </Field>
+            <Button type="submit" disabled={busy}>
+              넘기기
+            </Button>
+          </form>
+          <form className="inline-form" onSubmit={submitSetAt}>
+            <Field label="시각 지정" htmlFor="demo-set-at" error={fieldErrors.at}>
+              <input
+                id="demo-set-at"
+                type="datetime-local"
+                value={setAt}
+                onFocus={() => clock && !setAt && setSetAt(toSeoulInputValue(clock.now))}
+                onChange={(e) => setSetAt(e.target.value)}
+              />
+            </Field>
+            <Button type="submit" variant="secondary" disabled={busy}>
+              지정
+            </Button>
+          </form>
+        </Card>
+
+        <Card title="초기화">
+          <p className="muted">모든 데이터를 처음 시드 상태로 되돌리고 데모 시각을 실제 시간으로 맞춥니다. 로그인 상태는 유지됩니다.</p>
+          {confirmReset ? (
+            <div className="confirm">
+              <p>
+                <strong>정말 초기화할까요?</strong> 지금까지의 변경 내용이 모두 사라집니다.
+              </p>
+              <div className="button-row">
+                <Button variant="danger" disabled={busy} onClick={() => void reset()}>
+                  초기화 실행
+                </Button>
+                <Button variant="secondary" disabled={busy} onClick={() => setConfirmReset(false)}>
+                  취소
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="danger" block disabled={busy} onClick={() => setConfirmReset(true)}>
+              초기화
+            </Button>
+          )}
+        </Card>
+      </div>
+
+      <Card title="사용자 전환" actions={<SourceLabel>모의 로그인</SourceLabel>}>
+        <Field label="검색 (닉네임, 지역, 종목)" htmlFor="demo-user-search">
+          <input id="demo-user-search" type="search" value={query} placeholder="예: 해운대, 풋살" onChange={(e) => setQuery(e.target.value)} />
+        </Field>
+        <p className="muted small">{users ? `${filtered.length}명 / 전체 ${users.length}명 · 누르면 바로 그 사용자로 로그인합니다.` : '불러오는 중…'}</p>
+        <ul className="user-list">
+          {filtered.map((user) => (
+            <li key={user.id}>
+              <button
+                type="button"
+                className={`user-row${user.id === currentUserId ? ' current' : ''}`}
+                disabled={busy}
+                aria-current={user.id === currentUserId ? 'true' : undefined}
+                onClick={() => void switchUser(user)}
+              >
+                <span className="user-row-main">
+                  <strong>{user.nickname}</strong>
+                  {user.featured && <Chip>대표 페르소나</Chip>}
+                  {user.id === currentUserId && <Chip>현재 사용자</Chip>}
+                </span>
+                <span className="muted small">
+                  {districtLabel(user.district)} · {user.birthYear}년생 · {genderLabel(user.gender)}
+                </span>
+                <span className="chips">
+                  {user.interests.map((i) => (
+                    <Chip key={i.category}>
+                      {categoryLabel(i.category)} {i.skill}
+                    </Chip>
+                  ))}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
