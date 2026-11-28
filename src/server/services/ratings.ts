@@ -1,14 +1,14 @@
 import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
 import { forbidden, HttpError, validationError } from '../http/errors.ts';
-import { POLICY } from '../policy.ts';
+import { LEGACY_POLICY } from '../policy.ts';
 import { attendanceRow, meetingRow } from './attendance.ts';
 import type { RatingOptions } from '../../shared/ratings.ts';
 
 export function ratingOptions(app: AppContext, id: string, userId: string): RatingOptions {
   const meeting = meetingRow(app, id),
     own = attendanceRow(app, id, userId);
-  const ends = Date.parse(meeting.ends_at) + POLICY.ratingDays * 86_400_000;
+  const ends = Date.parse(meeting.ends_at) + LEGACY_POLICY.ratingDays * 86_400_000;
   return {
     available:
       meeting.status === 'settled' &&
@@ -39,7 +39,7 @@ export function submitRating(
       throw forbidden('함께 출석한 참가자만 평가할 수 있습니다.');
     if (meeting.status !== 'settled' || app.clock.now().getTime() < Date.parse(meeting.ends_at))
       throw new HttpError(409, 'rating_not_ready', '모임 종료와 정산 완료 후 평가할 수 있습니다.');
-    if (app.clock.now().getTime() > Date.parse(meeting.ends_at) + POLICY.ratingDays * 86_400_000)
+    if (app.clock.now().getTime() > Date.parse(meeting.ends_at) + LEGACY_POLICY.ratingDays * 86_400_000)
       throw new HttpError(409, 'rating_expired', '평가 기간 7일이 지났습니다.');
     if (
       app.db

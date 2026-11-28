@@ -1,6 +1,5 @@
 import type { AppContext } from '../context.ts';
 import { nextAction } from '../../shared/next-action.ts';
-import { POLICY } from '../policy.ts';
 import { getBalances } from './ledger.ts';
 import { getAttendance } from './attendance.ts';
 import { ratingOptions } from './ratings.ts';
@@ -25,7 +24,7 @@ export function userNextAction(app: AppContext, userId: string) {
           : time >= Date.parse(data.opensAt) && time <= Date.parse(data.closesAt);
     return nextAction({
       balance,
-      escrow: POLICY.escrowTokens,
+      escrow: app.policy.tokens.escrow,
       request: 'matched',
       meetingId: row.id,
       attendance: data.own.status,
@@ -36,5 +35,5 @@ export function userNextAction(app: AppContext, userId: string) {
   const waiting = app.db
     .prepare("SELECT 1 FROM match_requests WHERE user_id=? AND status IN ('waiting','needs_charge') LIMIT 1")
     .get(userId);
-  return nextAction({ balance, escrow: POLICY.escrowTokens, request: waiting ? 'waiting' : 'none' });
+  return nextAction({ balance, escrow: app.policy.tokens.escrow, request: waiting ? 'waiting' : 'none' });
 }

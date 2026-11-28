@@ -5,19 +5,9 @@ import { createSession, deleteSession, sessionResponse } from '../services/auth.
 import { advanceClock, clockState, resetDemo, setClock } from '../services/demo.ts';
 import { listUsers } from '../services/users.ts';
 import { demoLedger, resolveRefund } from '../services/wallet.ts';
-import { activePreset, loadPreset } from '../services/presets.ts';
-import { PRESETS } from '../../shared/presets.ts';
 
 // Demo control panel (/demo). Every route here is refused with 403 when DEMO_MODE is off.
 export const demoRoutes = [
-  demoRoute('GET', '/api/demo/presets', ({ app }) => ({ presets: PRESETS, active: activePreset(app) })),
-  demoRoute('POST', '/api/demo/presets', async ({ app, body, req, res, session: current }) => {
-    const preset = await loadPreset(app, body);
-    const session = createSession(app, preset.presenterId, null);
-    if (current) deleteSession(app, current.id);
-    res.setHeader('Set-Cookie', sessionCookie(req, session.id));
-    return { preset, session: sessionResponse(app, session) };
-  }),
   demoRoute('GET', '/api/demo/users', ({ app }) => ({ users: listUsers(app) })),
   demoRoute('POST', '/api/demo/switch-user', ({ app, body, req, res, session: current }) => {
     const userId = (body as { userId?: unknown } | undefined)?.userId;

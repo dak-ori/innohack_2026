@@ -1,8 +1,8 @@
-// The AI manager's text boundary (FR-07). A `BotWriter` receives only computed facts and returns
-// the three room-opening messages with their source labels. This task's writer is
-// `preparedSentences`: fixed Korean sentence templates filled from the facts, labeled "준비된 문장".
-// A later task may put a generative writer behind the same boundary.
-import { categoryLabel, districtOf, type CategoryId, type DistrictId } from '../../shared/domain.ts';
+// The AI manager's text boundary (FR-07) for meetings from before the pivot. A `BotWriter` receives
+// only computed facts and returns the three room-opening messages with their source labels. The
+// writer here is `preparedSentences`: fixed Korean sentence templates filled from the facts, labeled
+// "준비된 문장". A generative writer may sit behind the same boundary.
+import { categoryLabel, districtOf, type CategoryId, type DistrictId, type LegacyCategoryId } from '../../shared/domain.ts';
 import { formatSeoulDay, formatSeoulRange } from '../../shared/time.ts';
 
 /** The bot's messages when a room opens, in posting order. */
@@ -17,9 +17,15 @@ export interface BotDraft {
 
 export type BotMessages = Record<BotMessageKind, BotDraft>;
 
+/**
+ * The categories a meeting from before the pivot can carry — the only ones these sentences are
+ * written for. 서핑 existed before the pivot too, so it is not in `LegacyCategoryId`.
+ */
+export type PrePivotCategoryId = LegacyCategoryId | 'surfing';
+
 /** Everything the bot may say, computed from the meeting, the 샘플 시설, the 샘플 이동시간 and 샘플 기상정보. */
 export interface BotFacts {
-  category: CategoryId;
+  category: PrePivotCategoryId;
   online: boolean;
   /** Marine category (서핑): the weather briefing includes the wave height. */
   marine: boolean;
@@ -55,13 +61,16 @@ const place = (id: DistrictId) => districtOf(id).label;
 const krw = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 
 /** What each category's members introduce in their first greeting. */
-const GREETING_TOPIC: Record<CategoryId, string> = {
+const GREETING_TOPIC: Record<PrePivotCategoryId, string> = {
   futsal: '선호하는 포지션',
   running: '평소 달리는 코스와 편한 페이스',
   surfing: '서핑 경력과 좋아하는 해변',
   boardgame: '요즘 즐겨 하는 보드게임',
   'online-study': '이번 스터디에서 공부할 주제',
 };
+
+export const isPrePivotCategory = (category: CategoryId): category is PrePivotCategoryId =>
+  Object.hasOwn(GREETING_TOPIC, category);
 
 function skillMix(skills: readonly number[]): string {
   const min = Math.min(...skills);

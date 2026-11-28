@@ -1,9 +1,9 @@
 import type { AppContext } from '../context.ts';
-import type { MatchConditions, LedgerResult } from '../../shared/api.ts';
+import type { LedgerResult } from '../../shared/api.ts';
 import type { SettlementView } from '../../shared/settlement.ts';
 import { transaction } from '../db.ts';
 import { forbidden, HttpError, validationError } from '../http/errors.ts';
-import { POLICY } from '../policy.ts';
+import { LEGACY_POLICY } from '../policy.ts';
 import {
   attendanceRow,
   closeAttendance,
@@ -21,8 +21,9 @@ import { correctEntries, forfeit, reward, transferToUnallocated, InsufficientBal
 import { notify } from './notifications.ts';
 import { appendMessage } from './chat.ts';
 import { scheduleBot } from './chat-bot.ts';
-import { rankVenues, type VenueLimits } from './match-engine.ts';
-import { listVenues, travelLookup } from './places.ts';
+import { rankVenues, type VenueLimits } from './legacy-venues.ts';
+import { legacyConditions } from './match-requests.ts';
+import { listLegacyVenues, travelLookup } from './places.ts';
 
 export const cancellationReasons = ['기상 악화', '인증 장애', '장소 이용 불가', '기타'] as const;
 const members = (app: AppContext, id: string) =>
@@ -168,14 +169,14 @@ export function settleMeeting(app: AppContext, id: string): boolean {
         .prepare(
           "INSERT INTO penalties(meeting_id,user_id,reason,points,status,created_at) VALUES (?,?,'no_show',?,'active',?)",
         )
-        .run(id, m.user_id, POLICY.noShowPenaltyPoints, app.clock.now().toISOString());
+        .run(id, m.user_id, LEGACY_POLICY.noShowPenaltyPoints, app.clock.now().toISOString());
       tell(
         app,
         id,
         m.user_id,
         'penalty_applied',
         '매너 감점',
-        `노쇼로 매너 평점 ${POLICY.noShowPenaltyPoints}점이 차감되었습니다.`,
+        `노쇼로 매너 평점 ${LEGACY_POLICY.noShowPenaltyPoints}점이 차감되었습니다.`,
       );
     }
     if (missing.length && verified.length)
@@ -196,7 +197,7 @@ export function settleMeeting(app: AppContext, id: string): boolean {
         m.user_id,
         'rating_requested',
         '함께한 멤버를 평가해 주세요',
-        '매너·시간 엄수·실력 적합도 평가는 다음 매칭에 반영됩니다.',
+        `매너·시간 엄수·실력 적합도를 예정 종료 후 ${LEGACY_POLICY.ratingDays}일 이내에 평가할 수 있습니다.`,
       );
     return true;
   });
@@ -293,7 +294,7 @@ function changeVenue(app: AppContext, meeting: MeetingRow): boolean {
     )
     .all(meeting.id) as { user_id: string; id: number; conditions: string }[];
   const limits: VenueLimits[] = rows.map((r) => {
-    const c = JSON.parse(r.conditions) as MatchConditions;
+    const c = legacyConditions(r.conditions);
     return {
       requestId: r.id,
       category: meeting.category,
@@ -310,7 +311,7 @@ function changeVenue(app: AppContext, meeting: MeetingRow): boolean {
     ).map((v) => v.venue_id),
   );
   const next = rankVenues(limits, {
-    venues: listVenues(app).filter((v) => !unavailable.has(v.id)),
+    venues: listLegacyVenues(app).filter((v) => !unavailable.has(v.id)),
     travel: travelLookup(app),
   })[0];
   if (!next) return false;
@@ -354,7 +355,7 @@ export function cancelParticipation(app: AppContext, id: string, userId: string)
     if (own.status === 'cancelled') return settlementView(app, id, userId);
     if (
       meeting.status !== 'confirmed' ||
-      app.clock.now().getTime() > Date.parse(meeting.starts_at) - POLICY.freeCancellationHours * 3_600_000
+      app.clock.now().getTime() > Date.parse(meeting.starts_at) - LEGACY_POLICY.freeCancellationHours * 3_600_000
     )
       throw new HttpError(
         409,
@@ -371,7 +372,7 @@ export function cancelParticipation(app: AppContext, id: string, userId: string)
       .all(id) as { conditions: string }[];
     if (
       remaining.length === 0 ||
-      remaining.some((r) => (JSON.parse(r.conditions) as MatchConditions).sizeMin > remaining.length)
+      remaining.some((r) => legacyConditions(r.conditions).sizeMin > remaining.length)
     )
       cancel(app, meeting, '참여 취소로 최소 인원 미달');
     return settlementView(app, id, userId);
@@ -426,7 +427,7 @@ export function settlementView(app: AppContext, id: string, userId: string): Set
     status: meeting.status,
     confirmationEndsAt: new Date(confirmationEnd(meeting)).toISOString(),
     cancellationDeadline: new Date(
-      Date.parse(meeting.starts_at) - POLICY.freeCancellationHours * 3_600_000,
+      Date.parse(meeting.starts_at) - LEGACY_POLICY.freeCancellationHours * 3_600_000,
     ).toISOString(),
     objections: objections.map((o) => ({
       ...o,

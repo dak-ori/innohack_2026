@@ -1,26 +1,29 @@
-// The AI manager bot's room-opening job (FR-07, NFR-04). Confirming a meeting only queues this job;
-// it never waits for it. The job computes the facts (meeting, 샘플 시설, 샘플 이동시간, 샘플 기상정보),
-// hands them to `app.botWriter` — the single text boundary — and posts the three messages in order.
-import type { MatchConditions, MatchReasons } from '../../shared/api.ts';
+// The AI manager bot of meetings from before the pivot (FR-07, NFR-04): the room-opening job and
+// the replies to `@매니저`. Opening a room only queues the job; it never waits for it. The job
+// computes the facts (meeting, 샘플 시설, 샘플 이동시간, 샘플 기상정보), hands them to `app.botWriter` —
+// the single text boundary — and posts the three messages in order.
+import type { MatchReasons } from '../../shared/api.ts';
 import { reasonLines } from '../../shared/match-text.ts';
 import { AI_FAILURE_LABELS } from '../integrations/ai/contracts.ts';
-import { categoryOf, type CategoryId, type DistrictId } from '../../shared/domain.ts';
+import { categoryOf, type CategoryId, type DistrictId, type MeetingKind } from '../../shared/domain.ts';
 import { seoulDateKey } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
 import { afterCommit, transaction } from '../db.ts';
-import { POLICY } from '../policy.ts';
 import { sampleWeather } from '../sample-weather.ts';
-import { BOT_MESSAGE_KINDS, type BotFacts, type BotMessages } from './bot-sentences.ts';
+import { BOT_MESSAGE_KINDS, isPrePivotCategory, type BotFacts, type BotMessages } from './bot-sentences.ts';
 import { appendMessage, roomExists } from './chat.ts';
-import { rankVenues } from './match-engine.ts';
-import { listVenues, travelLookup } from './places.ts';
+import { LEGACY_VENUE_ALTERNATIVES, rankVenues, type VenueLimits } from './legacy-venues.ts';
+import { legacyConditions } from './match-requests.ts';
+import { listLegacyVenues, travelLookup } from './places.ts';
 
-/** The facts of a room's meeting, computed only from stored data and the sample datasets. */
+/** The facts of a legacy room's meeting, computed only from stored data and the sample datasets. */
 export function botFacts(app: AppContext, roomId: string): BotFacts {
   const meeting = app.db
     .prepare('SELECT category, starts_at, ends_at, venue_id FROM meetings WHERE id = ?')
     .get(roomId) as { category: CategoryId; starts_at: string; ends_at: string; venue_id: string | null } | undefined;
   if (!meeting) throw new Error(`meeting ${roomId} does not exist`);
+  const { category } = meeting;
+  if (!isPrePivotCategory(category)) throw new Error(`meeting ${roomId} (${category}) is not from before the pivot`);
   const rows = app.db
     .prepare(
       `SELECT u.nickname, u.district, COALESCE(mm.effective_skill,mm.skill) AS skill, mm.travel_minutes, mm.request_id, r.conditions
@@ -39,14 +42,23 @@ export function botFacts(app: AppContext, roomId: string): BotFacts {
     conditions: string;
   }[];
   // Each member's stored request: its departure and the travel range and cost cap the venue had to satisfy.
-  const limits = rows.map((r) => ({ ...(JSON.parse(r.conditions) as MatchConditions), requestId: r.request_id }));
+  const limits: VenueLimits[] = rows.map((r) => {
+    const c = legacyConditions(r.conditions);
+    return {
+      requestId: r.request_id,
+      category,
+      departure: c.departure,
+      maxTravelMinutes: c.maxTravelMinutes,
+      maxExtraCostKrw: c.maxExtraCostKrw,
+    };
+  });
   const members = rows.map((r, i) => ({
     nickname: r.nickname,
     skill: r.skill,
     district: limits[i]?.departure ?? r.district,
   }));
 
-  const venues = listVenues(app);
+  const venues = listLegacyVenues(app);
   const assigned = meeting.venue_id === null ? null : venues.find((v) => v.id === meeting.venue_id);
   if (assigned === undefined) throw new Error(`venue ${meeting.venue_id} of meeting ${roomId} does not exist`);
   const venue = assigned && {
@@ -61,7 +73,7 @@ export function botFacts(app: AppContext, roomId: string): BotFacts {
   const alternatives = assigned
     ? rankVenues(limits, { venues, travel: travelLookup(app) })
         .filter((ranked) => ranked.venue.id !== assigned.id)
-        .slice(0, POLICY.chat.venueAlternatives)
+        .slice(0, LEGACY_VENUE_ALTERNATIVES)
         .map((ranked) => ({
           name: ranked.venue.name,
           district: ranked.venue.district,
@@ -73,9 +85,9 @@ export function botFacts(app: AppContext, roomId: string): BotFacts {
   // Weather at the venue; an online meeting has none, so the district most members live in.
   const district = assigned?.district ?? mostCommon(rows.map((r) => r.district));
   const weather = sampleWeather(district, seoulDateKey(meeting.starts_at));
-  const { marine, format } = categoryOf(meeting.category);
+  const { marine, format } = categoryOf(category);
   return {
-    category: meeting.category,
+    category,
     online: format === 'online',
     marine,
     startsAt: meeting.starts_at,
@@ -145,8 +157,16 @@ export async function runBot(app: AppContext, roomId: string, generation = app.g
   });
 }
 
+/** This bot's facts are the pre-pivot pipeline's, so it speaks only in rooms of legacy meetings. */
+function isLegacyRoom(app: AppContext, roomId: string): boolean {
+  const row = app.db.prepare('SELECT kind FROM meetings WHERE id = ?').get(roomId) as { kind: MeetingKind } | undefined;
+  return row?.kind === 'legacy';
+}
+
 /** Queues the bot job once the transaction that opened the room commits. */
 export function scheduleBot(app: AppContext, roomId: string): void {
+  // Rooms of the new meeting kinds get their briefing from the t04 bot; until then nothing is posted there.
+  if (!isLegacyRoom(app, roomId)) return;
   const generation = app.generation;
   afterCommit(app.db, () =>
     app.jobs.enqueue(`chat-bot:${roomId}`, () =>
@@ -199,7 +219,9 @@ async function currentFacts(app: AppContext, roomId: string, generation: number)
   }
   return facts;
 }
+/** Queues the reply to a member's `@매니저` message once that message commits. */
 export function scheduleMention(app: AppContext, roomId: string, seq: number): void {
+  if (!isLegacyRoom(app, roomId)) return;
   const generation = app.generation;
   afterCommit(app.db, () =>
     app.jobs.background(`manager-reply:${roomId}:${seq}`, async () => {

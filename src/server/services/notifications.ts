@@ -6,7 +6,6 @@ import type { NotificationsResponse, NotificationView } from '../../shared/api.t
 import type { AppContext } from '../context.ts';
 import { afterCommit } from '../db.ts';
 import { forbidden, notFound } from '../http/errors.ts';
-import { POLICY } from '../policy.ts';
 
 export interface NotificationInput {
   type: string;
@@ -59,7 +58,7 @@ export function notify(app: AppContext, userId: string, input: NotificationInput
 export function listNotifications(app: AppContext, userId: string): NotificationsResponse {
   const rows = app.db
     .prepare(`SELECT ${COLUMNS} FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ?`)
-    .all(userId, POLICY.notifications.listLimit) as unknown as NotificationRow[];
+    .all(userId, app.policy.notifications.listLimit) as unknown as NotificationRow[];
   return { notifications: rows.map(toView), unread: unreadCount(app, userId) };
 }
 

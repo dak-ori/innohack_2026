@@ -1,5 +1,5 @@
 import type { AppContext } from '../context.ts';
-import { POLICY } from '../policy.ts';
+import { LEGACY_POLICY } from '../policy.ts';
 import type { ReputationView } from '../../shared/settlement.ts';
 
 export function ratingAverages(app: AppContext, userId: string) {
@@ -10,7 +10,7 @@ export function ratingAverages(app: AppContext, userId: string) {
     .get(userId) as { count: number; manner: number | null; punctuality: number | null; skillFit: number | null };
   return {
     count: row.count,
-    manner: row.manner ?? POLICY.newUserMannerRating,
+    manner: row.manner ?? LEGACY_POLICY.newUserMannerRating,
     punctuality: row.punctuality ?? 3,
     skillFit: Math.max(-1, Math.min(1, row.skillFit ?? 0)),
   };
