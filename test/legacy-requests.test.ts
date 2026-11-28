@@ -19,6 +19,7 @@ import { getBalances, topup, verifyLedger } from '../src/server/services/ledger.
 import { getRequestView, listRequests, resumeRequest, withdrawRequest } from '../src/server/services/match-requests.ts';
 import { confirmMeeting } from '../src/server/services/meetings.ts';
 import { userNextAction } from '../src/server/services/next-action.ts';
+import { listNotifications, notify } from '../src/server/services/notifications.ts';
 import { ratingOptions, submitRating } from '../src/server/services/ratings.ts';
 import { effectiveManner } from '../src/server/services/reputation.ts';
 import { cancelMeeting, cancelParticipation, processMeetingClock } from '../src/server/services/settlement.ts';
@@ -229,6 +230,8 @@ test('match request routes: 401, 403, malformed ids, the owner’s happy path, a
     const { app } = server;
     installLegacyPlaces(app);
     const { requestId, before } = escrowFailure(app, 'h1', 9, ['h2', 'h3', 'h4']);
+    // h2 holds 20 tokens and has a stopped request of their own: only the URL makes the next resume wrong.
+    const otherShort = legacyRequest(app, 'h2', 'needs_charge', { category: 'running', window: WINDOW });
     const anonymous = server.client();
     const owner = server.client();
     await owner.switchUser('h1');
@@ -244,6 +247,8 @@ test('match request routes: 401, 403, malformed ids, the owner’s happy path, a
       ['withdraw on the owner’s URL', () => other.post(`${own}/${requestId}/withdraw`), 403, 'forbidden'],
       ['resume on the owner’s URL', () => other.post(`${own}/${requestId}/resume`), 403, 'forbidden'],
       ['the owner’s id under one’s own URL', () => other.post(`/api/users/h2/match-requests/${requestId}/resume`), 403, 'forbidden'],
+      ['one’s own id under the owner’s URL: withdraw', () => other.post(`${own}/${before}/withdraw`), 403, 'forbidden'],
+      ['one’s own id under the owner’s URL: resume', () => other.post(`${own}/${otherShort}/resume`), 403, 'forbidden'],
       ['withdraw id 0', () => owner.post(`${own}/0/withdraw`), 400, 'validation'],
       ['resume id 1.5', () => owner.post(`${own}/1.5/resume`), 400, 'validation'],
       ['resume while short', () => owner.post(`${own}/${requestId}/resume`), 422, 'insufficient_balance'],
@@ -369,6 +374,7 @@ test('장소 이용 불가 moves a legacy meeting through the sample venues only
 test('the legacy bot opens and answers only in rooms of meetings from before the pivot', () =>
   withApp(async (app) => {
     const { meetingId: legacyId } = futsalMeeting(app, ['b1', 'b2', 'b3', 'b4']);
+    assert.equal(app.jobs.isPending(`chat-bot:${legacyId}`), true, 'the opening job is queued when the legacy room opens');
     await app.jobs.idle();
     const opening = getRoom(app, 'b1', legacyId).messages;
     assert.deepEqual(opening.map((m) => [m.seq, m.kind, m.labels[0]]), [
@@ -418,12 +424,15 @@ test('the legacy bot opens and answers only in rooms of meetings from before the
     });
     assert.ok(confirmed.ok);
     const newId = confirmed.meetingId;
+    assert.equal(app.jobs.isPending(`chat-bot:${newId}`), false, 'no opening job for a room of the new kind');
     await app.jobs.idle();
     assert.equal(roomExists(app, newId), true);
     assert.deepEqual(getRoom(app, 'n1', newId).messages, [], 'no legacy opening in a room of the new kind');
 
     postMessage(app, 'n1', newId, { body: '@매니저 집결지 알려주세요' });
+    assert.equal(app.jobs.size, 0, 'no reply job for a room of the new kind');
     postMessage(app, 'b2', legacyId, { body: '@매니저 장소 알려주세요' });
+    assert.equal(app.jobs.size, 1, 'one reply job for the legacy room');
     await app.jobs.idle();
     assert.deepEqual(getRoom(app, 'n1', newId).messages.map((m) => m.kind), ['member'], 'and no legacy reply there either');
     const replies = getRoom(app, 'b1', legacyId).messages.slice(3);
@@ -441,6 +450,16 @@ test('a legacy meeting runs on its own rules whatever the current policy says', 
   withApp(async (app) => {
     const ids = ['k1', 'k2', 'k3', 'k4'];
     const { meetingId } = futsalMeeting(app, ids);
+    // A second legacy meeting that survives one member leaving: three members who accepted two or more.
+    for (const id of ['k5', 'k6', 'k7']) legacyUser(app, id, { tokens: 20 });
+    const { meetingId: studyId } = legacyMeeting(app, {
+      category: 'online-study',
+      startsAt: START,
+      minutes: 90,
+      venueId: null,
+      sizeMin: 2,
+      members: ['k5', 'k6', 'k7'].map((userId) => ({ userId, travelMinutes: null })),
+    });
     await app.jobs.idle();
     // The current policy changes every number a confirmed legacy meeting depends on.
     app.policy = changedPolicy({
@@ -456,9 +475,15 @@ test('a legacy meeting runs on its own rules whatever the current policy says', 
     assert.deepEqual(checkinWindow(meeting), { open: start - 30 * 60_000, close: start + 15 * 60_000 });
     assert.equal(confirmationEnd(meeting), Date.parse(meeting.ends_at) + 24 * 3_600_000);
 
-    // Free cancellation ends 24 hours before the start: one millisecond later is refused.
+    // Free cancellation runs until exactly 24 hours before the start: one millisecond later is refused.
+    app.clock.set(new Date(start - 24 * 3_600_000));
+    cancelParticipation(app, studyId, 'k5');
+    assert.deepEqual(getBalances(app, 'k5'), { available: 20, escrow: 0 });
+    assert.equal(meetingRow(app, studyId).status, 'confirmed', 'two members remain and both accepted two');
     app.clock.set(new Date(start - 24 * 3_600_000 + 1));
+    assert.throws(() => cancelParticipation(app, studyId, 'k6'), refusal(409, 'cancellation_deadline'));
     assert.throws(() => cancelParticipation(app, meetingId, 'k1'), refusal(409, 'cancellation_deadline'));
+    assert.deepEqual(getBalances(app, 'k6'), { available: 14, escrow: 6 });
 
     // Check-in is accepted through start + 15 minutes, 150 m from the venue (inside the 200 m radius).
     const demo = demoAttendance(app, meetingId);
@@ -494,6 +519,25 @@ test('a legacy meeting runs on its own rules whatever the current policy says', 
     app.clock.set(new Date(end + 7 * 86_400_000 + 1));
     assert.throws(() => submitRating(app, meetingId, 'k1', 'k3', { manner: 5, punctuality: 5, skillFit: 0 }), refusal(409, 'rating_expired'));
     assert.equal(verifyLedger(app).ok, true);
+  }));
+
+// ---------- Current limits ----------
+
+test('the chat length limit and the 알림함 size come from the current policy', () =>
+  withApp(async (app) => {
+    const { meetingId } = futsalMeeting(app, ['c1', 'c2', 'c3', 'c4']);
+    await app.jobs.idle();
+    assert.equal(postMessage(app, 'c1', meetingId, { body: '가'.repeat(1000) }).body.length, 1000);
+    assert.throws(() => postMessage(app, 'c1', meetingId, { body: '가'.repeat(1001) }), refusal(400, 'validation'));
+    assert.equal(listNotifications(app, 'c1').notifications.length, 1, 'the room-opened notification');
+
+    app.policy = changedPolicy({ ...app.policy, chat: { maxMessageLength: 5 }, notifications: { listLimit: 2 } });
+    assert.equal(postMessage(app, 'c1', meetingId, { body: '다섯글자요' }).body, '다섯글자요');
+    assert.throws(() => postMessage(app, 'c1', meetingId, { body: '여섯글자예요' }), refusal(400, 'validation'));
+    for (const n of [1, 2, 3]) notify(app, 'c1', { type: 'test', title: `알림 ${n}`, body: '', link: null });
+    const listed = listNotifications(app, 'c1');
+    assert.deepEqual(listed.notifications.map((n) => n.title), ['알림 3', '알림 2'], 'the two newest');
+    assert.equal(listed.unread, 4);
   }));
 
 // ---------- Next action ----------
