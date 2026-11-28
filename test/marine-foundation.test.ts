@@ -25,7 +25,7 @@ import { createSession, demoLogin, demoSignup, findSession, setOperatorMode } fr
 import { getBalances, hold, release, topup, verifyLedger } from '../src/server/services/ledger.ts';
 import { resumeRequest } from '../src/server/services/match-requests.ts';
 import { storedMeetingPolicy } from '../src/server/services/meetings.ts';
-import { createUser, getUser, registerUser } from '../src/server/services/users.ts';
+import { createUser, getUser, publicProfile, registerUser } from '../src/server/services/users.ts';
 import { getWallet, grantSignupTokens, grantTokensByOperator } from '../src/server/services/wallet.ts';
 import { insertLegacyRefund, startTestServer, type TestClient, type TestServer } from './helpers.ts';
 
@@ -434,6 +434,11 @@ test('work schedules, 출발지 and birth years never appear in the login picker
     assert.doesNotMatch(JSON.stringify(body), /shifts|dayWork|workType|departure|birthYear|gender/);
   }
   assert.ok(users.body.users.some((u) => u.id === 'u02'), 'the 교대근무자 is listed, without his table');
+  // The projection other features use to show a member to somebody else.
+  assert.deepEqual(
+    publicProfile(getUser(server.app, 'u02')),
+    users.body.users.find((u) => u.id === 'u02'),
+  );
 });
 
 test('an earlier category cannot be chosen any more, while a stored one keeps showing', async () => {

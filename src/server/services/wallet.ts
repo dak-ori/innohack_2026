@@ -110,7 +110,7 @@ export function grantSignupTokens(app: AppContext, userId: string): TokenGrantVi
 }
 
 /** Longest 사유 of a 관리자 재지급, in characters. */
-export const GRANT_REASON_MAX = 200;
+const GRANT_REASON_MAX = 200;
 
 function validateGrantInput(app: AppContext, input: unknown): TokenGrantInput {
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;

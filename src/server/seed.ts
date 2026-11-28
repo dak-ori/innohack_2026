@@ -172,7 +172,7 @@ function generateUsers(): SeedUser[] {
 export const SEED_USERS: readonly SeedUser[] = [...FEATURED, ...generateUsers()];
 
 /** A rota written out as a dated table: from the day before `today` through the 14 days matching can search. */
-export const SEED_SHIFT_DAYS = { before: 1, after: 14 } as const;
+const SEED_SHIFT_DAYS = { before: 1, after: 14 } as const;
 
 function shiftTable(rota: Rota, today: string): ShiftEntry[] {
   const shifts: ShiftEntry[] = [];
@@ -185,7 +185,7 @@ function shiftTable(rota: Rota, today: string): ShiftEntry[] {
 }
 
 /** The profile a seeded user signs up with on the demo day `today` (Seoul date). */
-export function seedProfile(user: SeedUser, today: string): ProfileInput {
+function seedProfile(user: SeedUser, today: string): ProfileInput {
   return {
     nickname: user.nickname,
     birthYear: user.birthYear,
