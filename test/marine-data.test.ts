@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createAppContext, createIsolatedContext, FIXED_DEMO_EPOCH, type AppContext } from '../src/server/context.ts';
+import { snapshotData } from '../src/server/db.ts';
 import { HttpError } from '../src/server/http/errors.ts';
 import { ProviderError, type ProviderReading } from '../src/server/integrations/marine/provider.ts';
 import { CURRENT_POLICY } from '../src/server/policy.ts';
@@ -544,6 +545,12 @@ test('the batch is idempotent: running twice and restarting on the same database
 
     const second = await collectMarineData(app);
     assert.deepEqual(snapshot(app), once);
+    // The generic data snapshot other tests compare states with reads these tables too.
+    const generic = snapshotData(app.db);
+    assert.deepEqual(
+      [generic.marine_readings?.length, generic.activity_assessments?.length, generic.travel_estimates?.length, generic.marine_dataset_status?.length],
+      [10440, 4200, 585, 2],
+    );
     assert.deepEqual(second.datasets, first.datasets);
     await app.jobs.idle();
     app.db.close();

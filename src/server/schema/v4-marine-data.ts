@@ -2,7 +2,8 @@
 // Additive only: CREATE TABLE / CREATE INDEX. Never change data other tasks own.
 //
 // Written only by src/server/services/marine-data.ts. A demo reset clears these tables like every
-// other; the next collection batch fills them again.
+// other; the next collection batch fills them again. They are ordinary rowid tables, because
+// `snapshotData` (../db.ts) reads every table in rowid order.
 export const sql = `
   -- One provider value for one place, target hour and metric. The collection batch replaces a
   -- dataset's rows of the collected hours in one transaction, so a repeated or restarted batch
@@ -39,7 +40,7 @@ export const sql = `
     PRIMARY KEY (place_id, target_at, metric, dataset),
     CHECK ((origin = 'fixed') = (scenario IS NOT NULL)),
     CHECK ((metric = 'alert') = (alert IS NOT NULL))
-  ) WITHOUT ROWID;
+  );
 
   -- Last success and last failure of every dataset a batch has asked for.
   CREATE TABLE marine_dataset_status (
@@ -72,7 +73,7 @@ export const sql = `
     detail TEXT NOT NULL,
     PRIMARY KEY (place_id, category, tier, starts_at),
     CHECK ((verdict = 'unknown') = (score IS NULL))
-  ) WITHOUT ROWID;
+  );
 
   -- 출발 구·군 → place one-way travel time per data origin. 'failed' keeps the reason and is asked
   -- again; it is never stored or read as 0 minutes.
@@ -88,5 +89,5 @@ export const sql = `
     PRIMARY KEY (from_district, place_id, origin),
     CHECK ((status = 'ok') = (minutes IS NOT NULL)),
     CHECK ((status = 'failed') = (failure IS NOT NULL))
-  ) WITHOUT ROWID;
+  );
 `;
