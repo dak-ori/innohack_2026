@@ -1,0 +1,10 @@
+/* 로그인: the demo account picker (LoginScreen). The persona rows themselves are in styles.css,
+   shared with the demo panel's user list. */
+
+.persona-intro {
+  font-size: 0.95rem;
+}
+
+.persona .chips {
+  margin-top: 2px;
+}

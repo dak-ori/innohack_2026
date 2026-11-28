@@ -1,0 +1,32 @@
+/* "데모 토큰" notice (DemoTokenNotice). Uses the tokens from styles.css. */
+
+.token-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-mock-soft);
+  color: var(--color-mock);
+  font-size: 0.9rem;
+}
+
+.token-notice-mark {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.token-notice-body {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.token-notice-body p + p {
+  margin-top: 4px;
+}

@@ -6,11 +6,15 @@ import { api, ApiError, errorMessage } from './api.ts';
 type SessionState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
+  /**
+   * `session` is null when logged out. `session.user` is the owner's own profile and
+   * `session.operator` tells whether this session was switched to 운영자 mode in the demo panel.
+   */
   | { status: 'ready'; demoMode: boolean; session: SessionResponse | null };
 
 interface SessionValue {
   state: SessionState;
-  /** Re-reads /api/health and /api/me (after login, logout, user switch or reset). */
+  /** Re-reads /api/health and /api/me (after login, logout, user switch, 운영자 mode switch or reset). */
   refresh(): Promise<void>;
 }
 

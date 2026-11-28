@@ -1,0 +1,100 @@
+/* 데모 패널의 운영자 모드 스위치와 관리자 재지급 (DemoOperator). Uses the tokens from styles.css. */
+
+.operator-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  padding: 4px 14px 4px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.switch:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.switch-track {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #c4ccd6;
+}
+
+.switch-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  transition: transform 0.15s ease;
+}
+
+.switch-on {
+  border-color: var(--color-primary);
+  color: var(--color-primary-dark);
+}
+
+.switch-on .switch-track {
+  background: var(--color-primary);
+}
+
+.switch-on .switch-thumb {
+  transform: translateX(20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-thumb {
+    transition: none;
+  }
+}
+
+.operator-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.grant-form {
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.grant-form > .btn {
+  align-self: flex-start;
+}
+
+.grant-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 900px) {
+  .grant-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.grant-row {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}

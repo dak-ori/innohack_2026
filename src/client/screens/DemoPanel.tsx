@@ -1,14 +1,18 @@
-// Demo control panel (/demo): 사용자 전환, 시간 넘기기, 초기화, 토큰 장부 검증과 모의 환불 처리. Works logged in or out.
+// Demo control panel (/demo): 운영자 모드와 관리자 재지급, 사용자 전환, 시간 넘기기, 초기화, 토큰 장부 검증,
+// and the resolver for mock refunds left pending from before the pivot. Works logged in or out
+// (운영자 모드 needs a logged-in session).
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { categoryLabel, districtLabel, genderLabel } from '../../shared/domain.ts';
-import type { ClockState, DemoLedgerResponse, SessionResponse, UserProfile } from '../../shared/api.ts';
+import { categoryLabel, districtLabel } from '../../shared/domain.ts';
+import type { ClockState, DemoLedgerResponse, PublicProfile, SessionResponse } from '../../shared/api.ts';
 import { formatSeoulDateTime } from '../../shared/time.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
+import { InterestChips } from '../components/InterestChips.tsx';
 import { Button, Card, Chip, Field, Notice, PageHeader, SourceLabel } from '../components/ui.tsx';
+import { DEMO_DATA_RESET } from '../demo-events.ts';
 import { useSession } from '../session.tsx';
 import { DemoAttendance } from './DemoAttendance.tsx';
+import { DemoOperator } from './DemoOperator.tsx';
 import { IntegrationStatus } from './IntegrationStatus.tsx';
-import { DemoPresets } from './DemoPresets.tsx';
 
 const QUICK_ADVANCE = [
   { label: '+15분', minutes: 15 },
@@ -40,7 +44,7 @@ export function DemoPanel() {
   const currentUserId = state.status === 'ready' ? state.session?.user.id : undefined;
 
   const [clock, setClock] = useState<ClockState | null>(null);
-  const [users, setUsers] = useState<UserProfile[] | null>(null);
+  const [users, setUsers] = useState<PublicProfile[] | null>(null);
   const [ledger, setLedger] = useState<DemoLedgerResponse | null>(null);
   const [query, setQuery] = useState('');
   const [customMinutes, setCustomMinutes] = useState('30');
@@ -53,18 +57,13 @@ export function DemoPanel() {
   const load = useCallback(async () => {
     const [clockState, list, ledgerState] = await Promise.all([
       api<ClockState>('GET', '/api/demo/clock'),
-      api<{ users: UserProfile[] }>('GET', '/api/demo/users'),
+      api<{ users: PublicProfile[] }>('GET', '/api/demo/users'),
       api<DemoLedgerResponse>('GET', '/api/demo/ledger'),
     ]);
     setClock(clockState);
     setUsers(list.users);
     setLedger(ledgerState);
   }, []);
-  useEffect(() => {
-    const reload = () => void load().catch((e) => setMessage({ tone: 'error', text: errorMessage(e) }));
-    window.addEventListener('demo-preset-loaded', reload);
-    return () => window.removeEventListener('demo-preset-loaded', reload);
-  }, [load]);
 
   useEffect(() => {
     if (!demoMode) return;
@@ -125,7 +124,7 @@ export function DemoPanel() {
     });
   }
 
-  const switchUser = (user: UserProfile) =>
+  const switchUser = (user: PublicProfile) =>
     run(async () => {
       await api<SessionResponse>('POST', '/api/demo/switch-user', { userId: user.id });
       await refresh();
@@ -139,19 +138,27 @@ export function DemoPanel() {
       return next.verification.ok ? '장부 검증: 정상' : `장부 검증: 이상 — ${next.verification.discrepancy}`;
     });
 
+  // A 관리자 재지급 adds ledger entries: show the verification of the ledger as it is now.
+  const reloadLedger = useCallback(() => {
+    api<DemoLedgerResponse>('GET', '/api/demo/ledger').then(setLedger, (e: unknown) =>
+      setMessage({ tone: 'error', text: errorMessage(e) }),
+    );
+  }, []);
+
   const resolveRefund = (refundId: number, outcome: 'completed' | 'failed') =>
     run(async () => {
       const next = await api<DemoLedgerResponse>('POST', `/api/demo/refunds/${refundId}/resolve`, { outcome });
       setLedger(next);
       return outcome === 'completed'
-        ? '모의 환불을 완료 처리했습니다.'
-        : '모의 환불을 실패 처리했습니다. 토큰이 사용자에게 돌아갔습니다.';
+        ? '이전 모의 환불을 완료 처리했습니다.'
+        : '이전 모의 환불을 실패 처리했습니다. 토큰이 사용자에게 돌아갔습니다.';
     });
 
   const reset = () =>
     run(async () => {
       setConfirmReset(false);
       await api<ClockState>('POST', '/api/demo/reset');
+      window.dispatchEvent(new Event(DEMO_DATA_RESET));
       await Promise.all([load(), refresh()]);
       return '초기 데이터로 되돌리고 시간을 실제 시간으로 맞췄습니다.';
     });
@@ -170,7 +177,7 @@ export function DemoPanel() {
   return (
     <div className="screen">
       <PageHeader title="데모 패널" description="시연 진행용 도구입니다. 실제 서비스에는 없는 화면입니다." />
-      <DemoPresets />
+      <DemoOperator users={users} onGranted={reloadLedger} />
       <DemoAttendance />
       <IntegrationStatus />
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -253,7 +260,7 @@ export function DemoPanel() {
                   {ledger.verification.totals.unallocated.toLocaleString('ko-KR')}토큰{' '}
                   <span className="muted small">배분 정책 미정</span>
                 </dd>
-                <dt>충전 − 환불</dt>
+                <dt>지급 − 이전 환불</dt>
                 <dd>
                   {(ledger.verification.totals.topups - ledger.verification.totals.refunds).toLocaleString('ko-KR')}토큰
                 </dd>
@@ -269,43 +276,47 @@ export function DemoPanel() {
           </Button>
         </Card>
 
-        <Card title="환불 처리" actions={<SourceLabel>모의 환불</SourceLabel>}>
-          <p className="muted small">실제 환불 서비스는 없습니다. 요청된 모의 환불의 결과를 여기서 정합니다.</p>
-          {ledger && ledger.pendingRefunds.length === 0 && <p className="muted">처리할 환불 요청이 없습니다.</p>}
-          <ul className="refund-list">
-            {ledger?.pendingRefunds.map((r) => (
-              <li key={r.id} className="refund-row">
-                <span>
-                  <strong>{r.nickname}</strong> · {r.amount.toLocaleString('ko-KR')}토큰
-                  <span className="muted small"> · {formatSeoulDateTime(r.requestedAt)}</span>
-                </span>
-                <span className="button-row">
-                  <Button variant="secondary" disabled={busy} onClick={() => void resolveRefund(r.id, 'completed')}>
-                    완료 처리
-                  </Button>
-                  <Button variant="danger" disabled={busy} onClick={() => void resolveRefund(r.id, 'failed')}>
-                    실패 처리
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        {ledger && ledger.pendingRefunds.length > 0 && (
+          <Card title="이전 모의 환불 처리" actions={<SourceLabel>이전 기록</SourceLabel>}>
+            <p className="muted small">
+              전환 이전에 요청되어 아직 처리되지 않은 모의 환불입니다. 새 환불 요청은 받지 않으며, 남은 요청의 결과만
+              여기서 정합니다.
+            </p>
+            <ul className="refund-list">
+              {ledger.pendingRefunds.map((r) => (
+                <li key={r.id} className="refund-row">
+                  <span>
+                    <strong>{r.nickname}</strong> · {r.amount.toLocaleString('ko-KR')}토큰
+                    <span className="muted small"> · {formatSeoulDateTime(r.requestedAt)}</span>
+                  </span>
+                  <span className="button-row">
+                    <Button variant="secondary" disabled={busy} onClick={() => void resolveRefund(r.id, 'completed')}>
+                      완료 처리
+                    </Button>
+                    <Button variant="danger" disabled={busy} onClick={() => void resolveRefund(r.id, 'failed')}>
+                      실패 처리
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
       </div>
 
-      <Card title="사용자 전환" actions={<SourceLabel>모의 로그인</SourceLabel>}>
+      <Card title="사용자 전환" actions={<SourceLabel>데모 계정</SourceLabel>}>
         <Field label="검색 (닉네임, 지역, 종목)" htmlFor="demo-user-search">
           <input
             id="demo-user-search"
             type="search"
             value={query}
-            placeholder="예: 해운대, 풋살"
+            placeholder="예: 해운대, 서핑"
             onChange={(e) => setQuery(e.target.value)}
           />
         </Field>
         <p className="muted small">
           {users
-            ? `${filtered.length}명 / 전체 ${users.length}명 · 누르면 바로 그 사용자로 로그인합니다.`
+            ? `${filtered.length}명 / 전체 ${users.length}명 · 누르면 바로 그 사용자로 접속합니다. 운영자 모드는 꺼진 상태로 시작합니다.`
             : '불러오는 중…'}
         </p>
         <ul className="user-list">
@@ -324,15 +335,9 @@ export function DemoPanel() {
                   {user.id === currentUserId && <Chip>현재 사용자</Chip>}
                 </span>
                 <span className="muted small">
-                  {districtLabel(user.district)} · {user.birthYear}년생 · {genderLabel(user.gender)}
+                  {districtLabel(user.district)} · {user.id}
                 </span>
-                <span className="chips">
-                  {user.interests.map((i) => (
-                    <Chip key={i.category}>
-                      {categoryLabel(i.category)} {i.skill}
-                    </Chip>
-                  ))}
-                </span>
+                <InterestChips interests={user.interests} />
               </button>
             </li>
           ))}

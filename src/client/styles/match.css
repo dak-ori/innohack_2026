@@ -1,0 +1,27 @@
+/* 매칭: my requests and the "입력 준비 중" notice (MatchScreen, MatchRequests).
+   The request and group styles themselves are in styles.css. */
+
+.status-proposed {
+  background: var(--color-mock-soft);
+  color: var(--color-mock);
+}
+
+.status-on_hold {
+  background: #f2f4f7;
+  color: var(--color-muted);
+}
+
+.upcoming-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.upcoming-kinds dt {
+  font-weight: 700;
+}
+
+.upcoming-kinds dd {
+  margin: 0;
+}
