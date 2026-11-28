@@ -4,14 +4,15 @@ import type { ClockState } from '../../shared/api.ts';
 import type { AppContext } from '../context.ts';
 import { afterCommit, PRESERVED_ON_RESET, tableNames, transaction } from '../db.ts';
 import { validationError } from '../http/errors.ts';
-import { insertSeed, insertSeedPool } from '../seed.ts';
+import { insertSeed } from '../seed.ts';
+import { syncSeedPlaces } from '../seed-places.ts';
 import { processMeetingClock } from './settlement.ts';
 
 /**
  * Restores exactly the seed state in one transaction: clears every table except
  * PRESERVED_ON_RESET (so tables added by later tasks are cleared too), returns the clock to real
- * time, inserts the seed and the waiting pool (dated from the restored clock) and drops sessions
- * of users that no longer exist.
+ * time, inserts the seed (근무표 dated from the restored clock) and drops sessions of users that
+ * no longer exist.
  */
 export function resetDemo(app: AppContext): void {
   transaction(app.db, () => {
@@ -20,8 +21,7 @@ export function resetDemo(app: AppContext): void {
       if (!PRESERVED_ON_RESET.has(table)) app.db.exec(`DELETE FROM "${table}"`);
     }
     app.clock.reset();
-    insertSeed(app.db);
-    insertSeedPool(app);
+    insertSeed(app);
     app.db.exec('DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)');
     afterCommit(app.db,()=>{app.generation+=1;app.weather?.clear();app.realtime.closeAll();});
   });
@@ -31,6 +31,15 @@ export function resetDemo(app: AppContext): void {
 export function ensureSeeded(app: AppContext): void {
   const { count } = app.db.prepare('SELECT COUNT(*) AS count FROM users').get() as { count: number };
   if (count === 0) resetDemo(app);
+}
+
+/**
+ * Brings the reference data of an existing database up to date at start-up: the fifteen 활동
+ * 포인트·구장 are inserted or refreshed. Users, balances, sessions and the 샘플 시설 of earlier
+ * records are left exactly as they are; nobody is granted tokens.
+ */
+export function ensureReferenceData(app: AppContext): void {
+  syncSeedPlaces(app.db);
 }
 
 export const clockState = (app: AppContext): ClockState => ({
