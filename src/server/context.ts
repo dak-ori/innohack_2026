@@ -9,6 +9,7 @@ import { preparedSentences, type BotWriter } from './services/bot-sentences.ts';
 import { ensureSeeded } from './services/demo.ts';
 import { initializeAttendance } from './services/attendance.ts';
 import type { createAiProvider } from './integrations/ai/provider.ts';
+import { createMarineRuntime, type MarineRuntime } from './integrations/marine/provider.ts';
 import type { createWeatherBriefingSource } from './integrations/weather/briefing.ts';
 
 export interface AppContext {
@@ -28,6 +29,8 @@ export interface AppContext {
   botWriter: BotWriter;
   ai: ReturnType<typeof createAiProvider> | null;
   weather: ReturnType<typeof createWeatherBriefingSource> | null;
+  /** Sea, weather and travel data: the startup mode, the connected real provider (none in this build) and the refresh listeners. */
+  marine: MarineRuntime;
   generation: number;
 }
 
@@ -52,6 +55,7 @@ export function createAppContext(options: ContextOptions): AppContext {
     botWriter: preparedSentences,
     ai: null,
     weather: null,
+    marine: createMarineRuntime(),
     generation: 0,
   };
   ensureSeeded(app);

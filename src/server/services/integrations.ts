@@ -1,53 +1,50 @@
+// Startup configuration of the server-only integrations and their status for the control panel.
 import type { AppContext } from '../context.ts';
 import { createAiProvider } from '../integrations/ai/provider.ts';
 import { aiConfig } from '../integrations/ai/openai.ts';
 import { AI_FAILURE_LABELS } from '../integrations/ai/contracts.ts';
-import { createWeatherBriefingSource } from '../integrations/weather/briefing.ts';
-import { createOpenMeteoClient } from '../integrations/weather/open-meteo.ts';
-import { sampleWeather } from '../sample-weather.ts';
-import type { DistrictId } from '../../shared/domain.ts';
-import { seoulDateKey } from '../../shared/time.ts';
+import { DATA_ORIGIN_LABELS } from '../../shared/marine.ts';
+import { formatSeoulDateTime } from '../../shared/time.ts';
+import { marineDataStatus, startupDataMode } from './marine-data.ts';
 
-/** Called by the runtime only; tests never read process.env or enable network implicitly. */
+/**
+ * Called by the runtime only; tests never read process.env or enable network implicitly.
+ * Sea, weather and travel data start in the mode `DATA_MODE` names (합성 데이터 when unset). No
+ * weather service is called from here: the Open-Meteo briefing of earlier records
+ * (integrations/weather) stays unconnected and never stands in for the public data.
+ */
 export function configureIntegrations(app: AppContext, env: NodeJS.ProcessEnv) {
   app.ai = createAiProvider({ config: aiConfig(env) });
-  if (env.WEATHER_MODE === 'sample') return;
-  app.weather = createWeatherBriefingSource({
-    client: createOpenMeteoClient(fetch),
-    now: () => app.clock.now().getTime(),
-    sample: (request) => {
-      const venue = app.db
-        .prepare('SELECT district FROM venues WHERE lat=? AND lng=? LIMIT 1')
-        .get(request.latitude, request.longitude) as { district: DistrictId } | undefined;
-      if (!venue) throw new Error('기상 요청의 샘플 장소를 찾을 수 없습니다.');
-      const values = sampleWeather(venue.district, seoulDateKey(request.meetingStart));
-      if (request.marine && values.waveHeightM === null)
-        throw new Error('해양 종목은 해안 장소의 샘플 파고가 필요합니다.');
-      return {
-        temperatureC: values.temperatureC,
-        precipitationChancePercent: values.precipitationChancePct,
-        windSpeedMs: values.windMs,
-        ...(request.marine ? { waveHeightM: values.waveHeightM! } : {}),
-      };
-    },
-  });
+  app.marine.defaultMode = startupDataMode(env.DATA_MODE);
 }
+
+const when = (at: string | null): string => (at ? formatSeoulDateTime(at) : '없음');
+
 export function integrationStatus(app: AppContext) {
   const ai = app.ai?.status();
-  const weather = app.weather?.getStatus() ?? null;
+  const marine = marineDataStatus(app);
+  const dataMode = marine.connected ? DATA_ORIGIN_LABELS[marine.mode.mode === 'fixed' ? 'fixed' : 'live'] : '미연결';
   return {
     rows: [
-      { name: '로그인', mode: '모의', detail: '카카오 · 네이버 · 구글 페르소나' },
-      { name: '결제', mode: '모의', detail: '실제 결제 없음' },
-      { name: '이동시간', mode: '샘플', detail: '저장된 구·군 간 이동시간' },
-      { name: '온라인 세션', mode: '모의', detail: '앱 안 입장·퇴장 기록' },
-      { name: '푸시', mode: '모의', detail: '앱 안 실시간 알림' },
+      { name: '로그인', mode: '데모', detail: '데모 계정 선택 (소셜 로그인 없음)' },
+      { name: '토큰', mode: '데모', detail: '데모 토큰 (결제 없음)' },
+      ...(marine.connected
+        ? marine.datasets.map((dataset) => ({
+            name: dataset.label,
+            // A dataset that has never succeeded is not shown as data, whatever the mode.
+            mode: dataset.lastSuccessAt ? dataMode : '미수집',
+            detail:
+              `${dataset.provider} · 마지막 수집 ${when(dataset.lastSuccessAt)} · ${dataset.readings}건` +
+              (dataset.lastFailure ? ` · 마지막 실패 ${when(dataset.lastFailureAt)} (${dataset.lastFailure})` : ''),
+          }))
+        : [{ name: '해양·기상 공공데이터', mode: '미연결', detail: marine.note ?? '' }]),
       {
-        name: '기상·해황',
-        mode: app.weather ? '실제 연결' : '샘플',
-        detail: weather
-          ? `${weather.label}${weather.fallbackMessage ? ` · ${weather.fallbackMessage}` : ''}`
-          : '아직 조회하지 않음',
+        name: '이동시간·지도',
+        mode: marine.connected ? dataMode : '미연결',
+        detail:
+          `${marine.travel.provider} · 저장 ${marine.travel.stored}건` +
+          (marine.travel.failed > 0 ? ` · 실패 ${marine.travel.failed}건` : '') +
+          ' · 집결지는 좌표 지도 링크',
       },
       {
         name: '생성형 AI',
@@ -56,6 +53,8 @@ export function integrationStatus(app: AppContext) {
       },
     ],
     ai: ai ?? null,
-    weather,
+    /** Last briefing of the pre-pivot weather source, set only when a test injects one. */
+    weather: app.weather?.getStatus() ?? null,
+    marine,
   };
 }

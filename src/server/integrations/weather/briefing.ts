@@ -1,3 +1,7 @@
+// Weather briefing of the chat bot from before the marine-weather pivot (Open-Meteo, with a sample
+// fallback). The server no longer connects it at startup: `app.weather` stays null unless a test
+// injects a source. It is not one of the requested public APIs and never feeds an activity
+// assessment — that data comes from services/marine-data.ts.
 import type { WeatherBriefing, WeatherFailure, WeatherRequest, WeatherValues } from '../../../shared/weather.ts';
 import { forecastHour, validateRequest, WeatherError } from './open-meteo.ts';
 import type { WeatherClient } from './open-meteo.ts';
