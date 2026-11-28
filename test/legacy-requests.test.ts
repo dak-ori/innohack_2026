@@ -22,7 +22,8 @@ import { userNextAction } from '../src/server/services/next-action.ts';
 import { listNotifications, notify } from '../src/server/services/notifications.ts';
 import { ratingOptions, submitRating } from '../src/server/services/ratings.ts';
 import { effectiveManner } from '../src/server/services/reputation.ts';
-import { cancelMeeting, cancelParticipation, processMeetingClock } from '../src/server/services/settlement.ts';
+import { processMeetingClock } from '../src/server/services/meeting-clock.ts';
+import { cancelMeeting, cancelParticipation } from '../src/server/services/settlement.ts';
 import { startTestServer } from './helpers.ts';
 import { installLegacyPlaces, legacyEscrowFailure, legacyMeeting, legacyRequest, legacyUser } from './retire-fixtures.ts';
 

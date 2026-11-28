@@ -3,6 +3,7 @@ import { demoRoute } from '../http/router.ts';
 import { unauthenticated, validationError } from '../http/errors.ts';
 import { createSession, deleteSession, sessionResponse, setOperatorMode } from '../services/auth.ts';
 import { advanceClock, clockState, resetDemo, setClock } from '../services/demo.ts';
+import { scheduleCollection } from '../services/marine-data.ts';
 import { listUsers } from '../services/users.ts';
 import { demoLedger, resolveRefund } from '../services/wallet.ts';
 
@@ -25,6 +26,8 @@ export const demoRoutes = [
   }),
   demoRoute('POST', '/api/demo/reset', ({ app }) => {
     resetDemo(app);
+    // The reset cleared the stored readings; collect again at once instead of waiting for the timer.
+    scheduleCollection(app);
     return clockState(app);
   }),
   demoRoute('GET', '/api/demo/clock', ({ app }) => clockState(app)),

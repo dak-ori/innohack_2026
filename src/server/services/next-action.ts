@@ -3,7 +3,7 @@ import { nextAction } from '../../shared/next-action.ts';
 import { getBalances } from './ledger.ts';
 import { getAttendance } from './attendance.ts';
 import { ratingOptions } from './ratings.ts';
-import { processMeetingClock } from './settlement.ts';
+import { processMeetingClock } from './meeting-clock.ts';
 export function userNextAction(app: AppContext, userId: string) {
   processMeetingClock(app);
   const balance = getBalances(app, userId).available;

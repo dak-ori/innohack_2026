@@ -88,7 +88,7 @@ test('reference places are restored at start-up without touching anything else',
   const seed = snapshotData(app.db);
   assert.equal(SEED_PLACES.length, 15);
 
-  app.db.prepare("DELETE FROM venues WHERE id IN ('pt-sup-gwangalli', 'st-baseball-munsu')").run();
+  app.db.prepare("DELETE FROM venues WHERE id IN ('pt-sup-gwangalli', 'pt-scuba-geoje')").run();
   app.db.prepare("UPDATE venues SET name = '옛 이름', lat = 0, source = NULL WHERE id = 'st-baseball-sajik'").run();
   app.db
     .prepare("INSERT INTO venues (id, name, category, district, lat, lng, cost_krw) VALUES ('v-old', '옛 풋살장', 'futsal', 'busan-nam', 35.13, 129.08, 5000)")

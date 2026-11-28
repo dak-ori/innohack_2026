@@ -22,8 +22,6 @@ export interface BasicFields {
   district: DistrictId | null;
 }
 
-export const EMPTY_BASICS: BasicFields = { nickname: '', birthYear: '', gender: null, region: null, district: null };
-
 /** The request body fields of `BasicFields`. */
 export const basicsBody = (value: BasicFields) => ({
   nickname: value.nickname,

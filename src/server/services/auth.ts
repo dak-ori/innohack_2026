@@ -6,7 +6,7 @@ import type { PublicProfile, SessionResponse } from '../../shared/api.ts';
 import type { AppContext } from '../context.ts';
 import { requireDemoMode } from '../http/demo-mode.ts';
 import { forbidden, notFound, unauthenticated, validationError } from '../http/errors.ts';
-import { findUser, getUser, listUsers, registerUser } from './users.ts';
+import { findUser, getUser, listUsers } from './users.ts';
 
 export interface Session {
   id: string;
@@ -41,16 +41,6 @@ export function demoLogin(app: AppContext, input: unknown): Session {
   if (!user) throw notFound('데모 계정을 찾을 수 없습니다.');
   if (!user.featured) throw forbidden('로그인 화면에서는 데모 계정만 선택할 수 있습니다.');
   return createSession(app, user.id);
-}
-
-/**
- * 신규 가입 (DEMO_MODE only): creates the account from the profile fields, grants the sign-up
- * tokens once and logs the new user in. The account has no credential; it is reached again
- * through the control panel's 사용자 전환.
- */
-export function demoSignup(app: AppContext, input: unknown): Session {
-  requireDemoMode(app);
-  return createSession(app, registerUser(app, input).id);
 }
 
 /** The session for an id, or null when absent or when its user no longer exists. */

@@ -21,7 +21,7 @@ import { overlapsWork } from '../src/shared/schedule.ts';
 import { createAppContext, createIsolatedContext, FIXED_DEMO_EPOCH, type AppContext } from '../src/server/context.ts';
 import { LEGACY_SCHEMA_VERSION, migrate, openDatabase, snapshotData, tableNames, transaction, type Db } from '../src/server/db.ts';
 import { HttpError } from '../src/server/http/errors.ts';
-import { createSession, demoLogin, demoSignup, findSession, setOperatorMode } from '../src/server/services/auth.ts';
+import { createSession, demoLogin, findSession, setOperatorMode } from '../src/server/services/auth.ts';
 import { getBalances, hold, release, topup, verifyLedger } from '../src/server/services/ledger.ts';
 import { resumeRequest } from '../src/server/services/match-requests.ts';
 import { storedMeetingPolicy } from '../src/server/services/meetings.ts';
@@ -274,12 +274,12 @@ const profileInput = (patch: Record<string, unknown> = {}) => ({
   ...patch,
 });
 
-/** Signs up a new account over HTTP and returns its logged-in client and user. */
+/** Registers a new account (the 신규 가입 service) and returns a client logged in as that user. */
 async function signUp(nickname: string, target: TestServer = server): Promise<{ client: TestClient; user: UserProfile }> {
+  const user = registerUser(target.app, profileInput({ nickname }));
   const client = target.client();
-  const res = await client.post<SessionResponse>('/api/auth/demo-signup', profileInput({ nickname }));
-  assert.equal(res.status, 200, JSON.stringify(res.body));
-  return { client, user: res.body.user };
+  await client.switchUser(user.id);
+  return { client, user };
 }
 
 async function operatorClient(userId = 'u08', target: TestServer = server): Promise<TestClient> {
@@ -513,22 +513,21 @@ test('signing up grants 100 demo tokens once through the ledger; logins and repe
   assert.equal(verifyLedger(server.app).ok, true);
 });
 
-test('a refused sign-up creates neither an account nor a grant, and sign-up is closed when DEMO_MODE is off', async () => {
+test('a refused registration creates neither an account nor a grant, and no sign-up route exists', async () => {
   const users = () => count(server.app.db, 'SELECT COUNT(*) AS n FROM users');
   const before = [users(), count(server.app.db, 'SELECT COUNT(*) AS n FROM token_grants')];
-  const bad = await server.client().post<ApiErrorBody>('/api/auth/demo-signup', profileInput({ nickname: '가', interests: [{ category: 'futsal', skill: 1 }] }));
-  assert.equal(bad.status, 400);
-  assert.deepEqual(Object.keys(bad.body.error.fields ?? {}).sort(), ['interests.0', 'nickname']);
+  assert.throws(
+    () => registerUser(server.app, profileInput({ nickname: '가', interests: [{ category: 'futsal', skill: 1 }] })),
+    (e: unknown) => e instanceof HttpError && e.status === 400 && Object.keys(e.fields ?? {}).sort().join() === 'interests.0,nickname',
+  );
   assert.deepEqual([users(), count(server.app.db, 'SELECT COUNT(*) AS n FROM token_grants')], before);
+  // Accounts come from the seed only: the login screen offers no way to create one.
+  const signup = await server.client().post<ApiErrorBody>('/api/auth/demo-signup', profileInput({ nickname: '없는경로' }));
+  assert.equal(signup.status, 404);
+  assert.equal(users(), before[0]);
 
   const off = await startTestServer({ demoMode: false });
   try {
-    const seeded = count(off.app.db, 'SELECT COUNT(*) AS n FROM users');
-    const res = await off.client().post<ApiErrorBody>('/api/auth/demo-signup', profileInput({ nickname: '꺼진모드가입' }));
-    assert.equal(res.status, 403);
-    assert.equal(res.body.error.code, 'demo_mode_off');
-    assert.throws(() => demoSignup(off.app, profileInput({ nickname: '꺼진모드가입' })), isHttp(403, 'demo_mode_off'));
-    assert.equal(count(off.app.db, 'SELECT COUNT(*) AS n FROM users'), seeded);
     // Picking a demo account still works without demo mode.
     const client = off.client();
     await client.login('u01');

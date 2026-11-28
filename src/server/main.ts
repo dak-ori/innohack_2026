@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { readConfig } from './config.ts';
 import { createAppContext } from './context.ts';
 import { DEFAULT_DB_PATH } from './db.ts';
-import { processMeetingClock } from './services/settlement.ts';
+import { processMeetingClock } from './services/meeting-clock.ts';
 import { configureIntegrations } from './services/integrations.ts';
 import { collectionDue, scheduleCollection } from './services/marine-data.ts';
 import { lanAddresses, lanUrls } from './http/lan.ts';

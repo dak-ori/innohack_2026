@@ -7,9 +7,9 @@ import {
   cancelMeeting,
   cancelParticipation,
   settlementView,
-  processMeetingClock,
   makeDemoNoShow,
 } from '../services/settlement.ts';
+import { processMeetingClock } from '../services/meeting-clock.ts';
 import { reputation } from '../services/reputation.ts';
 import { attendanceRow } from '../services/attendance.ts';
 import { integrationStatus } from '../services/integrations.ts';

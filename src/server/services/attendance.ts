@@ -137,7 +137,7 @@ export function onlinePresence(app: AppContext, meetingId: string, userId: strin
 }
 export function closeAttendance(app: AppContext): void {
   transaction(app.db,()=>{
-    const meetings = app.db.prepare("SELECT * FROM meetings WHERE status = 'confirmed'").all() as unknown as MeetingRow[];
+    const meetings = app.db.prepare("SELECT * FROM meetings WHERE status = 'confirmed' AND policy_version = 1").all() as unknown as MeetingRow[];
     for(const meeting of meetings) {
       const online=meeting.category==='online-study';
       if(online) {

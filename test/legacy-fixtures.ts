@@ -18,7 +18,7 @@ import { createRoom } from '../src/server/services/chat.ts';
 import { scheduleBot } from '../src/server/services/chat-bot.ts';
 import { holdGroup, topup } from '../src/server/services/ledger.ts';
 import { notify } from '../src/server/services/notifications.ts';
-import { processMeetingClock } from '../src/server/services/settlement.ts';
+import { processMeetingClock } from '../src/server/services/meeting-clock.ts';
 import { createUser } from '../src/server/services/users.ts';
 
 /** Categories a meeting from before the pivot can carry (서핑 existed then too). */

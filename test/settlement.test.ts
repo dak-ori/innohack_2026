@@ -13,11 +13,11 @@ import {
   confirmObjection,
   correctRuling,
   fileObjection,
-  processMeetingClock,
   ruleObjection,
   settleMeeting,
   settlementView,
 } from '../src/server/services/settlement.ts';
+import { processMeetingClock } from '../src/server/services/meeting-clock.ts';
 import { getBalances, hold, verifyLedger } from '../src/server/services/ledger.ts';
 import { effectiveManner, reputation } from '../src/server/services/reputation.ts';
 import { getRoom } from '../src/server/services/chat.ts';

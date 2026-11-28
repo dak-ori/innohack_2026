@@ -6,7 +6,8 @@ import { afterCommit, PRESERVED_ON_RESET, tableNames, transaction } from '../db.
 import { validationError } from '../http/errors.ts';
 import { insertSeed } from '../seed.ts';
 import { syncSeedPlaces } from '../seed-places.ts';
-import { processMeetingClock } from './settlement.ts';
+import { ensureBaseballGames } from './baseball.ts';
+import { processMeetingClock } from './meeting-clock.ts';
 
 /**
  * Restores exactly the seed state in one transaction: clears every table except
@@ -22,6 +23,7 @@ export function resetDemo(app: AppContext): void {
     }
     app.clock.reset();
     insertSeed(app);
+    ensureBaseballGames(app);
     app.db.exec('DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)');
     afterCommit(app.db,()=>{app.generation+=1;app.weather?.clear();app.realtime.closeAll();});
   });
@@ -36,10 +38,12 @@ export function ensureSeeded(app: AppContext): void {
 /**
  * Brings the reference data of an existing database up to date at start-up: the fifteen 활동
  * 포인트·구장 are inserted or refreshed. Users, balances, sessions and the 샘플 시설 of earlier
- * records are left exactly as they are; nobody is granted tokens.
+ * records are left exactly as they are; nobody is granted tokens. Missing games of the 합성 야구
+ * 일정 are added, dated from the demo day.
  */
 export function ensureReferenceData(app: AppContext): void {
   syncSeedPlaces(app.db);
+  ensureBaseballGames(app);
 }
 
 export const clockState = (app: AppContext): ClockState => ({

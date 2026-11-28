@@ -202,10 +202,13 @@ export function settleMeeting(app: AppContext, id: string): boolean {
     return true;
   });
 }
-export function processMeetingClock(app: AppContext): void {
+/** The clock of meetings from before the pivot (policy version 1). Current meetings have their own steps in meeting-clock.ts. */
+export function processLegacyMeetingClock(app: AppContext): void {
   transaction(app.db, () => {
     closeAttendance(app);
-    const meetings = app.db.prepare("SELECT * FROM meetings WHERE status='confirmed'").all() as unknown as MeetingRow[];
+    const meetings = app.db
+      .prepare("SELECT * FROM meetings WHERE status='confirmed' AND policy_version = 1")
+      .all() as unknown as MeetingRow[];
     for (const meeting of meetings) {
       if (app.clock.now().getTime() >= confirmationEnd(meeting))
         for (const m of members(app, meeting.id)) if (m.status === 'unverified') markNoShow(app, meeting.id, m.user_id);
@@ -404,7 +407,7 @@ export function makeDemoNoShow(app: AppContext, id: string, input: unknown) {
         offlineCheckin(app, id, m.user_id, { factor: 'code', source: 'typed', code: data.code });
       }
     app.clock.set(new Date(checkinWindow(meeting).close + 1));
-    processMeetingClock(app);
+    processLegacyMeetingClock(app);
     return { status: 'unverified' };
   });
 }
