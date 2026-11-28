@@ -5,15 +5,18 @@
 // The schedule comes from one source (`../baseball-games.ts`, synthetic in this build) and is
 // copied into `baseball_games`; everything else reads the table through this file.
 import { SCHEDULE_RAIN_LABEL, SYNTHETIC_GAME_LABEL, SYNTHETIC_RAIN_LABEL } from '../../shared/baseball.ts';
-import type { BaseballGameStatus, BaseballGameView } from '../../shared/baseball.ts';
+import type { BaseballGamesResponse, BaseballGameStatus, BaseballGameView, RainoutResult } from '../../shared/baseball.ts';
 import { BASEBALL_ZONES, isBaseballZone } from '../../shared/domain.ts';
 import type { RainRisk } from '../../shared/marine.ts';
 import type { FixedConditions } from '../../shared/matching.ts';
-import { seoulDateKey, seoulInstant } from '../../shared/time.ts';
+import { formatSeoulDateTime, seoulDateKey, seoulInstant } from '../../shared/time.ts';
 import { gameSchedule } from '../baseball-games.ts';
 import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
+import { requireDemoMode } from '../http/demo-mode.ts';
 import { notFound, validationError } from '../http/errors.ts';
+import { cancelMeetingForCause } from './meeting-cancel.ts';
+import { listPendingProposals, releaseProposal } from './proposals.ts';
 
 /** A game joined with its 구장. A type alias, so a query result can be asserted to it directly. */
 type GameRow = {
@@ -199,4 +202,64 @@ export function baseballRainRisk(
   if (precipProbPct >= high) return 'high';
   if (precipProbPct >= medium) return 'medium';
   return 'low';
+}
+
+/** The game list as the client receives it, with the 예치 보증금 of the policy in force. */
+export const gamesResponse = (app: AppContext): BaseballGamesResponse => ({
+  games: listGames(app),
+  escrowTokens: app.policy.tokens.escrow,
+});
+
+const SOURCE_MAX = 200;
+
+/**
+ * 운영자의 경기 우천취소 입력 — the only thing that cancels a game; a 강수확률 never does. In one
+ * transaction the game becomes `rainout` with the announcement `source`, the operator and the demo
+ * time; every still-confirmed meeting of the game is cancelled with every escrow returned in full
+ * (no no-show, no penalty, no restriction) and every pending proposal of the game is released
+ * without cost. Meetings of other games and settled or already cancelled meetings are not touched.
+ * A second declaration for the same game changes nothing and returns the stored 우천취소.
+ */
+export function declareRainout(app: AppContext, operatorId: string, gameId: string, input: unknown): RainoutResult {
+  requireDemoMode(app);
+  const raw = (input as { source?: unknown } | null | undefined)?.source;
+  const source = typeof raw === 'string' ? raw.trim() : '';
+  if (source.length < 1 || source.length > SOURCE_MAX) {
+    throw validationError({ source: `우천취소 발표 출처를 1~${SOURCE_MAX}자로 입력해 주세요.` });
+  }
+  return transaction(app.db, (): RainoutResult => {
+    const game = findGame(app, gameId);
+    if (!game) throw notFound('경기를 찾을 수 없습니다.');
+    if (game.status === 'rainout') return { declared: false, game: getGame(app, gameId), cancelledMeetings: 0, releasedProposals: 0 };
+
+    const declaredAt = app.clock.now().toISOString();
+    app.db
+      .prepare(
+        `UPDATE baseball_games SET status = 'rainout', rainout_source = ?, rainout_operator_id = ?, rainout_at = ?
+         WHERE id = ? AND status = 'scheduled'`,
+      )
+      .run(source, operatorId, declaredAt, gameId);
+
+    const meetings = app.db
+      .prepare("SELECT id FROM meetings WHERE game_id = ? AND status = 'confirmed' ORDER BY created_at, id")
+      .all(gameId) as { id: string }[];
+    const synthetic = game.synthetic === 1;
+    const notice = `${game.stadium_name} ${game.home_team} 대 ${game.away_team} 경기(${formatSeoulDateTime(game.starts_at)})가 우천취소되었습니다. 발표 출처: ${source}${synthetic ? ` · ${SYNTHETIC_GAME_LABEL}` : ''}.`;
+    const cancelled = meetings.filter(({ id }) =>
+      cancelMeetingForCause(app, id, {
+        cause: 'official_rainout',
+        detail: { gameId, source, operatorId, declaredAt, synthetic, syntheticLabel: synthetic ? SYNTHETIC_GAME_LABEL : null },
+        notice,
+      }),
+    );
+    const released = listPendingProposals(app)
+      .filter((proposal) => proposal.gameId === gameId)
+      .filter((proposal) => releaseProposal(app, proposal.id, 'invalidated'));
+    return {
+      declared: true,
+      game: getGame(app, gameId),
+      cancelledMeetings: cancelled.length,
+      releasedProposals: released.length,
+    };
+  });
 }
