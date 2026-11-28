@@ -79,12 +79,12 @@ const brief = (group: GroupPlan) => ({
  * reading 파고 0.8m · 풍속 2m/s · 강수 10% · 지수 80 (86점); the rest of the morning is flatter or
  * choppier, 다대포 and 진하 are farther.
  */
-function demoWorld(): World {
+function demoWorld(firstId = 1): World {
   const world = new World();
   world.add(
-    request(1, { nickname: '지수', conditions: { skill: 1, departure: 'busan-haeundae' } }),
-    request(2, { nickname: '민호', conditions: { skill: 2, departure: 'busan-suyeong' } }),
-    request(3, { nickname: '하나', conditions: { skill: 2, departure: 'busan-nam' } }),
+    request(firstId, { nickname: '지수', conditions: { skill: 1, departure: 'busan-haeundae' } }),
+    request(firstId + 1, { nickname: '민호', conditions: { skill: 2, departure: 'busan-suyeong' } }),
+    request(firstId + 2, { nickname: '하나', conditions: { skill: 2, departure: 'busan-nam' } }),
   );
   world.travel('busan-haeundae', SONGJEONG, 15).travel('busan-haeundae', DADAEPO, 60).travel('busan-haeundae', JINHA, 50);
   world.travel('busan-suyeong', SONGJEONG, 30).travel('busan-suyeong', DADAEPO, 50).travel('busan-suyeong', JINHA, 60);
@@ -210,9 +210,10 @@ describe('the 조건 탐색형 engine', () => {
   });
 
   test('a night shift across midnight blocks the round trip, not only the activity (R1, R7)', () => {
-    const build = (bandEnd: string): EngineInput => {
+    const build = (bandEnd: string, ...more: string[]): EngineInput => {
       const world = new World();
       world.places = world.places.filter((p) => p.id === SONGJEONG);
+      world.sea(SONGJEONG, hours(SATURDAY, ...more), fair(80));
       const conditions = { sizeMin: 2, sizeMax: 2, timeBand: { start: '06:00', end: bandEnd } };
       world.add(
         request(1, { work: NO_WORK, conditions }),
@@ -244,6 +245,14 @@ describe('the 조건 탐색형 engine', () => {
     ]);
     // No rest between the shift and the trip: 근무표 겹침 is (100 + 0) ÷ 2.
     assert.equal(group.facts.score.schedule, 50);
+
+    // With the same sea at 12:00 the group goes later, not at the earliest hour: leaving at 11:00
+    // is four hours after the shift, half of the eight that count as full → (100 + 50) ÷ 2.
+    const rested = runEngine(build('14:00', '12:00')).groups[0]!;
+    assert.deepEqual(brief(rested), { place: SONGJEONG, start: '2026-12-05T03:00:00.000Z', requests: [1, 2] });
+    assert.equal(rested.facts.score.schedule, 75);
+    // 조건 100 · 밸런스 100 · 이동 (83.33 + 33.33) ÷ 2 · 근무표 75 · 활동 80 → 25 + 15 + 8.75 + 11.25 + 24.
+    assert.equal(rested.facts.score.total, 84);
   });
 
   test('a member beyond their own travel limit: the request waits with out_of_travel_range (R1, R7)', () => {
@@ -325,6 +334,7 @@ describe('the 조건 탐색형 engine', () => {
       const world = pair(new World());
       world.travel('busan-haeundae', SONGJEONG, 30);
       world.sea(SONGJEONG, hours(SATURDAY, '09:00', '10:00'), fair(80));
+      world.sea(SONGJEONG, kst(SATURDAY, '08:30'), fair(95)); // not on the one-hour grid: never a candidate
       const groups = runEngine(world.input()).groups;
       assert.deepEqual(groups.map(brief), [{ place: SONGJEONG, start: '2026-12-05T00:00:00.000Z', requests: [1, 2] }]);
     });
@@ -534,6 +544,92 @@ describe('the 조건 탐색형 engine', () => {
     assert.equal(diagnose(1, together).reason, 'weather_unfit');
   });
 
+  test('a 초보 partner is taken when only the 초보 판정 passes (R1)', () => {
+    const world = new World();
+    const conditions = { sizeMin: 2, sizeMax: 2 };
+    world.add(
+      request(1, { work: NO_WORK, conditions: { ...conditions, skill: 3 } }),
+      request(2, { work: NO_WORK, conditions: { ...conditions, skill: 3 } }), // as close as 1
+      request(3, { work: NO_WORK, conditions: { ...conditions, skill: 1, departure: 'busan-nam' } }), // farther
+    );
+    world.travel('busan-haeundae', SONGJEONG, 15).travel('busan-nam', SONGJEONG, 45);
+    // 파고 0.8m suits 초보 (86점); for 그 외 the same sea is too small and their 판정 stays under 60.
+    world.sea(SONGJEONG, kst(SATURDAY, '09:00'), CALM, 'beginner');
+    const low = { code: 'score_low' as const, label: '활동 가능 점수가 60점에 못 미칩니다', value: 55, limit: 60 };
+    world.sea(SONGJEONG, kst(SATURDAY, '09:00'), { ...CALM, verdict: 'blocked', score: 55, blocks: [low] }, 'other');
+    const result = runEngine(world.input());
+    assert.deepEqual(result.groups.map(brief), [{ place: SONGJEONG, start: '2026-12-05T00:00:00.000Z', requests: [1, 3] }]);
+    assert.deepEqual(result.waiting, [2]);
+    // It is request 1's own best group: with the nearer 2 the 그 외 판정 would apply and fail.
+    assert.deepEqual(findGroup(world.input(), 1), result.groups[0]);
+    assert.deepEqual(evaluateGroup(world.input(), [1, 2], SONGJEONG, kst(SATURDAY, '09:00')), {
+      ok: false,
+      violations: ['weather_blocked'],
+    });
+    const facts = result.groups[0]!.facts;
+    assert.equal(facts.assessment.tier, 'beginner');
+    // 조건 100 · 밸런스 33.33 (두 단계 차이) · 이동 (83.33 + 50) ÷ 2 · 근무표 100 · 활동 86 → 25 + 5 + 10 + 15 + 25.8.
+    assert.deepEqual(facts.score, { condition: 100, skillBalance: 33.33, travel: 66.67, schedule: 100, activity: 86, total: 80.8 });
+  });
+
+  test('숙련도 밸런스 can outweigh a shorter trip and an earlier registration (R2)', () => {
+    const world = new World();
+    const conditions = { sizeMin: 2, sizeMax: 2 };
+    world.add(
+      request(1, { work: NO_WORK, conditions: { ...conditions, skill: 2 } }),
+      request(2, { work: NO_WORK, conditions: { ...conditions, skill: 4, departure: 'busan-suyeong' } }), // 40분
+      request(3, { work: NO_WORK, conditions: { ...conditions, skill: 2, departure: 'busan-nam' } }), // 50분
+    );
+    world.travel('busan-haeundae', SONGJEONG, 30).travel('busan-suyeong', SONGJEONG, 40).travel('busan-nam', SONGJEONG, 50);
+    world.sea(SONGJEONG, kst(SATURDAY, '09:00'), fair(80));
+    const input = world.input();
+    const result = runEngine(input);
+    assert.deepEqual(result.groups.map(brief), [{ place: SONGJEONG, start: '2026-12-05T00:00:00.000Z', requests: [1, 3] }]);
+    // 같은 숙련도: 25 + 15 + 0.15 × 55.56 + 15 + 24.
+    assert.deepEqual(result.groups[0]!.facts.score, { condition: 100, skillBalance: 100, travel: 55.56, schedule: 100, activity: 80, total: 87.33 });
+    const closer = evaluateGroup(input, [1, 2], SONGJEONG, kst(SATURDAY, '09:00'));
+    assert.ok(closer.ok);
+    // 두 단계 차이: 25 + 5 + 0.15 × 61.12 + 15 + 24.
+    assert.deepEqual(closer.plan.facts.score, { condition: 100, skillBalance: 33.33, travel: 61.12, schedule: 100, activity: 80, total: 78.17 });
+  });
+
+  test('조건 일치 counts the preferences that apply: 주 활동 권역, the named point, the 인원 most wanted (R2)', () => {
+    // 인원: three people who each take two or three are grouped as three (the top of their range).
+    const trio = new World();
+    for (const id of [1, 2, 3]) trio.add(request(id, { work: NO_WORK, conditions: { sizeMin: 2, sizeMax: 3 } }));
+    trio.travel('busan-haeundae', SONGJEONG, 30);
+    trio.sea(SONGJEONG, kst(SATURDAY, '09:00'), fair(80));
+    const three = runEngine(trio.input()).groups[0]!;
+    assert.deepEqual(brief(three), { place: SONGJEONG, start: '2026-12-05T00:00:00.000Z', requests: [1, 2, 3] });
+    assert.deepEqual(three.facts.score, { condition: 100, skillBalance: 100, travel: 66.67, schedule: 100, activity: 80, total: 89 });
+    const two = evaluateGroup(trio.input(), [1, 2], SONGJEONG, kst(SATURDAY, '09:00'));
+    assert.ok(two.ok);
+    // As two: 권역 ○, 인원 at the bottom of the range → 50 → 12.5 + 15 + 10 + 15 + 24.
+    assert.deepEqual(two.plan.facts.score, { condition: 50, skillBalance: 100, travel: 66.67, schedule: 100, activity: 80, total: 76.5 });
+
+    // 권역: 진하 is in 울산. For three 부산 members 조건 일치 is (0 + 1) ÷ 2.
+    const input = demoWorld().input();
+    const jinha = evaluateGroup(input, [1, 2, 3], JINHA, kst(SATURDAY, '09:00'));
+    assert.ok(jinha.ok);
+    // 이동 (44.44 + 33.33 + 22.22) ÷ 3 → 12.5 + 10 + 5 + 15 + 21.
+    assert.deepEqual(jinha.plan.facts.score, { condition: 50, skillBalance: 66.67, travel: 33.33, schedule: 100, activity: 70, total: 63.5 });
+    const ulsan = demoWorld();
+    ulsan.requests = ulsan.requests.map((r) => ({ ...r, region: 'ulsan' as const }));
+    const home = evaluateGroup(ulsan.input(), [1, 2, 3], JINHA, kst(SATURDAY, '09:00'));
+    assert.ok(home.ok);
+    assert.equal(home.plan.facts.score.condition, 100);
+    assert.equal(home.plan.facts.score.total, 76);
+
+    // The named point: a preference that lowers the score elsewhere, never a filter.
+    const named = demoWorld();
+    named.requests[0]!.conditions.preferredPlaceId = DADAEPO;
+    const elsewhere = runEngine(named.input()).groups[0]!;
+    assert.equal(elsewhere.placeId, SONGJEONG);
+    // 지수: 권역 ○ · 지정 포인트 × · 인원 ○ → 66.67; the others 100 → (66.67 + 100 + 100) ÷ 3.
+    assert.equal(elsewhere.facts.score.condition, 88.89);
+    assert.equal(elsewhere.facts.score.total, 83.02);
+  });
+
   test('group size stays inside every member’s 인원 range (R1, R2)', () => {
     const world = new World();
     world.add(
@@ -561,6 +657,13 @@ describe('the 조건 탐색형 engine', () => {
     assert.deepEqual(runEngine(today.input()).groups.map(brief), [
       { place: SONGJEONG, start: '2026-12-02T01:00:00.000Z', requests: [1, 2] },
     ]);
+    assert.deepEqual(evaluateGroup(today.input(), [1, 2], SONGJEONG, NOW), { ok: false, violations: ['past'] });
+    // From 90분 away the 10:00 start would have meant leaving at 08:30: the first reachable start is 11:00.
+    today.travel('busan-haeundae', SONGJEONG, 90);
+    assert.deepEqual(runEngine(today.input()).groups.map(brief), [
+      { place: SONGJEONG, start: '2026-12-02T02:00:00.000Z', requests: [1, 2] },
+    ]);
+    assert.deepEqual(evaluateGroup(today.input(), [1, 2], SONGJEONG, kst('2026-12-02', '10:00')), { ok: false, violations: ['past'] });
 
     // A stored period longer than the bound: day 15 (12월 17일) is not explored, day 14 is.
     const far = pair(new World(), { conditions: { period: { from: '2026-12-02', to: '2026-12-25' } } });
@@ -638,13 +741,21 @@ describe('the 조건 탐색형 engine', () => {
     const moved = runEngine(committed).groups[0]!;
     assert.deepEqual(brief(moved), { place: SONGJEONG, start: '2026-12-06T00:00:00.000Z', requests: [1, 2, 3] });
     assert.deepEqual(audit(committed, moved), []);
+    // 06:00–08:00 itself ends before the commitment; the drive back (until 08:30) does not.
+    assert.deepEqual(evaluateGroup(committed, [1, 2, 3], SONGJEONG, kst(SATURDAY, '06:00')), { ok: false, violations: ['busy'] });
 
-    // 지수 also waits for SUP (request 4) with user5. The best SUP hour collides with the 서핑 group
-    // formed earlier in the same run (08:45–11:15 with travel), so the SUP group takes 13:00.
-    const sup = { category: 'sup' as const, sizeMin: 2, sizeMax: 2, timeBand: { start: '06:00', end: '16:00' } };
+    // 지수 (user2, 서핑 request 2) also waits for SUP (request 5) with user6. Request 1, an earlier SUP
+    // request that needs three, looks at both of them first and groups nobody. The best SUP hour
+    // then collides with the 서핑 group formed in the same run (지수 is away 08:45–11:15), so the
+    // SUP pair takes 13:00.
+    const sup = { category: 'sup' as const, timeBand: { start: '06:00', end: '16:00' } };
     const both = (afternoon: boolean): EngineInput => {
-      const world = demoWorld();
-      world.add(request(4, { userId: 'user1', nickname: '지수', conditions: sup }), request(5, { conditions: sup }));
+      const world = demoWorld(2);
+      world.add(
+        request(1, { conditions: { ...sup, sizeMin: 3, sizeMax: 3 } }),
+        request(5, { userId: 'user2', nickname: '지수', conditions: { ...sup, sizeMin: 2, sizeMax: 2 } }),
+        request(6, { conditions: { ...sup, sizeMin: 2, sizeMax: 2 } }),
+      );
       world.travel('busan-haeundae', GWANGALLI, 20);
       world.sea(GWANGALLI, kst(SATURDAY, '09:00'), fair(90));
       if (afternoon) world.sea(GWANGALLI, kst(SATURDAY, '13:00'), fair(70));
@@ -652,12 +763,13 @@ describe('the 조건 탐색형 engine', () => {
     };
     const result = runEngine(both(true));
     assert.deepEqual(result.groups.map(brief), [
-      { place: SONGJEONG, start: '2026-12-05T00:00:00.000Z', requests: [1, 2, 3] },
-      { place: GWANGALLI, start: '2026-12-05T04:00:00.000Z', requests: [4, 5] },
+      { place: SONGJEONG, start: '2026-12-05T00:00:00.000Z', requests: [2, 3, 4] },
+      { place: GWANGALLI, start: '2026-12-05T04:00:00.000Z', requests: [5, 6] },
     ]);
-    assert.deepEqual(runEngine(both(false)), { groups: [result.groups[0]!], waiting: [4, 5] });
+    assert.deepEqual(result.waiting, [1]);
+    assert.deepEqual(runEngine(both(false)), { groups: [result.groups[0]!], waiting: [1, 5, 6] });
     // On its own the SUP pair would have taken 09:00.
-    assert.equal(findGroup(both(true), 4)!.startsAt, '2026-12-05T00:00:00.000Z');
+    assert.equal(findGroup(both(true), 5)!.startsAt, '2026-12-05T00:00:00.000Z');
   });
 
   test('a candidate its member declined is not proposed to them again (R6)', () => {
@@ -764,25 +876,25 @@ describe('the 조건 탐색형 engine', () => {
       const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
       const world = new World();
       for (const district of DISTRICTS) {
-        for (const point of POINTS) world.travel(district, point, pick([10, 20, 30, 45, 60, 90, 120, 'unavailable'] as const));
+        for (const point of POINTS) world.travel(district, point, pick([10, 20, 30, 30, 45, 45, 60, 90, 120, 'unavailable'] as const));
       }
       for (const point of POINTS) {
         for (const day of DAYS) {
           for (const time of TIMES) {
-            if (random() < 0.25) continue; // no forecast for this hour
-            world.sea(point, kst(day, time), random() < 0.3 ? rough() : fair(pick([60, 70, 80, 90])), 'beginner');
-            world.sea(point, kst(day, time), random() < 0.15 ? rough() : fair(pick([60, 70, 80, 90])), 'other');
+            if (random() < 0.5) continue; // no forecast for this hour
+            world.sea(point, kst(day, time), random() < 0.3 ? rough() : fair(pick([60, 70, 80, 80, 80])), 'beginner');
+            world.sea(point, kst(day, time), random() < 0.3 ? rough() : fair(pick([60, 70, 80, 80, 80])), 'other');
           }
         }
       }
-      const count = 4 + Math.floor(random() * 3);
+      const count = 5 + Math.floor(random() * 3);
       for (let id = 1; id <= count; id += 1) {
         const sizeMin = pick([2, 2, 3]);
         const from = pick(DAYS);
         world.add(
           request(id, {
             region: pick(['busan', 'ulsan', 'gyeongnam'] as const),
-            work: pick([NO_WORK, WEEKDAYS, shifts([SATURDAY, '06:00', '14:00']), shifts([FRIDAY, '22:00', '07:00'], [SATURDAY, '22:00', '06:00'])]),
+            work: pick([NO_WORK, NO_WORK, WEEKDAYS, shifts([SATURDAY, '06:00', '14:00']), shifts([FRIDAY, '22:00', '07:00'], [SATURDAY, '22:00', '06:00'])]),
             declined: random() < 0.2 ? [{ placeId: pick(POINTS), startsAt: kst(pick(DAYS), pick(TIMES)) }] : [],
             conditions: {
               skill: pick([1, 2, 3, 4] as const),
@@ -790,8 +902,8 @@ describe('the 조건 탐색형 engine', () => {
               sizeMax: sizeMin + pick([0, 1, 2]),
               departure: pick(DISTRICTS),
               maxTravelMinutes: pick([60, 90, 120, 180]),
-              period: { from, to: pick(DAYS.filter((day) => day >= from)) },
-              timeBand: pick([null, { start: '06:00', end: '12:00' }, { start: '09:00', end: '15:00' }, { start: '12:00', end: '18:00' }]),
+              period: { from, to: pick([SUNDAY, ...DAYS.filter((day) => day >= from)]) },
+              timeBand: pick([null, null, { start: '06:00', end: '12:00' }, { start: '09:00', end: '15:00' }, { start: '12:00', end: '18:00' }]),
               preferredPlaceId: pick([null, null, SONGJEONG, JINHA]),
             },
           }),
@@ -829,10 +941,11 @@ describe('the 조건 탐색형 engine', () => {
     test('the search finds the same group, every formed group passes an independent audit, and diagnose agrees', () => {
       let formed = 0;
       let waited = 0;
-      for (let seed = 1; seed <= 24; seed += 1) {
+      for (let seed = 1; seed <= 40; seed += 1) {
         const input = generate(seed).input();
-        const anchor = 1 + (seed % input.requests.length);
-        assert.deepEqual(findGroup(input, anchor), exhaustive(input, anchor), `seed ${seed}: best group of request ${anchor}`);
+        for (const anchor of [1, 2 + (seed % (input.requests.length - 1))]) {
+          assert.deepEqual(findGroup(input, anchor), exhaustive(input, anchor), `seed ${seed}: best group of request ${anchor}`);
+        }
         for (const r of input.requests) {
           const possible = findGroup(input, r.requestId) !== null;
           assert.equal(diagnose(r.requestId, input).reason === null, possible, `seed ${seed}: diagnosis of request ${r.requestId}`);
@@ -851,8 +964,8 @@ describe('the 조건 탐색형 engine', () => {
         waited += result.waiting.length;
       }
       // The generated pools exercise both outcomes.
-      assert.ok(formed >= 10, `only ${formed} groups formed`);
-      assert.ok(waited >= 10, `only ${waited} requests waited`);
+      assert.ok(formed >= 30, `only ${formed} groups formed`);
+      assert.ok(waited >= 30, `only ${waited} requests waited`);
     });
   });
 });

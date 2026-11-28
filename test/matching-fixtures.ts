@@ -349,6 +349,7 @@ export function audit(input: EngineInput, plan: GroupPlan): string[] {
     if (travel.minutes > c.maxTravelMinutes || travel.minutes > policy.travelMinutes.max) problems.push('travel limit');
     if (travel.minutes !== member.travelMinutes) problems.push('travel minutes');
     const trip = { start: start - travel.minutes * MINUTE, end: end + travel.minutes * MINUTE };
+    if (trip.start <= input.now) problems.push('already left');
     if (overlapsWork(request.work, trip.start, trip.end)) problems.push('work');
     if (input.busy(member.userId).some((b) => overlap(b, trip))) problems.push('busy');
     if (request.declined.some((d) => d.placeId === plan.placeId && d.startsAt === start)) problems.push('declined');

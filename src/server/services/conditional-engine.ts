@@ -8,9 +8,10 @@
 //   same 종목 · the activity inside every member's 희망 기간 and 시간대, in the future and inside the
 //   search bound · group size inside every member's 인원 range · for every member a travel
 //   estimate with status `ok` within their 최대 편도 이동시간 (a missing or failed estimate is never
-//   zero minutes) · the round trip [start − travel, end + travel) clear of every work interval and
-//   of everything the member is already committed to · the 활동 가능 판정 of the group's lowest
-//   숙련도 tier `eligible` with at least the minimum 활동 가능 점수.
+//   zero minutes) · the round trip [start − travel, end + travel) still ahead (nobody has to have
+//   left already), clear of every work interval and of everything the member is already committed
+//   to · the 활동 가능 판정 of the group's lowest 숙련도 tier `eligible` with at least the minimum
+//   활동 가능 점수.
 // 연령·성별·평점·평가로 보정된 숙련도 are not inputs: no field of `EngineInput` carries them.
 //
 // 종합 점수 = Σ weight × term, weights from the policy, every term 0–100:
@@ -474,6 +475,8 @@ function checkMember(run: Run, member: Member, place: EnginePlace, start: number
   if (member.request.declined.some((d) => d.placeId === place.id && d.startsAt === start)) return 'declined';
   const leave = start - minutes * MINUTE;
   const back = end + minutes * MINUTE;
+  // The member would have had to leave already.
+  if (leave <= run.input.now) return 'past';
   if (touches(member.work, leave, back)) return 'work';
   if (touches(busyOf(run, member.request.userId), leave, back)) return 'busy';
 

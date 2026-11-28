@@ -18,14 +18,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function matchingRestriction(app: AppContext, userId: string): { until: string } | null {
   const penalties = app.db
     .prepare(
-      `SELECT p.meeting_id AS meetingId, p.created_at AS confirmedAt
-       FROM penalties p JOIN meetings m ON m.id = p.meeting_id
-       WHERE p.user_id = ? AND p.status = 'active' AND p.reason = 'no_show' AND m.policy IS NOT NULL`,
+      `SELECT meeting_id AS meetingId, created_at AS confirmedAt
+       FROM penalties WHERE user_id = ? AND status = 'active' AND reason = 'no_show'`,
     )
     .all(userId) as { meetingId: string; confirmedAt: string }[];
   let until: number | null = null;
   for (const penalty of penalties) {
     const policy = storedMeetingPolicy(app, penalty.meetingId);
+    // A meeting from before the pivot agreed to no 매칭 제한.
     if (!policy) continue;
     const end = Date.parse(penalty.confirmedAt) + policy.restrictionDays * DAY_MS;
     if (until === null || end > until) until = end;
