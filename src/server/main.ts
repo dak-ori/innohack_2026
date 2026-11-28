@@ -6,6 +6,7 @@ import { createAppContext } from './context.ts';
 import { DEFAULT_DB_PATH } from './db.ts';
 import { processMeetingClock } from './services/settlement.ts';
 import { configureIntegrations } from './services/integrations.ts';
+import { collectionDue, scheduleCollection } from './services/marine-data.ts';
 import { lanAddresses, lanUrls } from './http/lan.ts';
 import { CertificateError, DEFAULT_CERT_DIR, loadOrCreateCertificate, type LocalCertificate } from './http/local-cert.ts';
 import { createAppServer, listen, staticClient, type ClientMiddleware } from './http/server.ts';
@@ -55,6 +56,13 @@ configureIntegrations(app,process.env);
 const server = createAppServer(app, client, tls);
 const attendanceTimer = setInterval(() => app.jobs.enqueue('meeting-clock', () => processMeetingClock(app), { coalesce: true }), 1000);
 attendanceTimer.unref();
+// Sea, weather and travel data: a background batch every `weather.collectMinutes` of demo time.
+// The demo clock can jump and a demo reset clears the data, so the timer asks whether a batch is due.
+scheduleCollection(app);
+const collectionTimer = setInterval(() => {
+  if (collectionDue(app)) scheduleCollection(app);
+}, 15_000);
+collectionTimer.unref();
 
 try {
   await listen(server, config.port, config.host);
@@ -84,6 +92,7 @@ if (tls) {
 
 const shutdown = () => {
   clearInterval(attendanceTimer);
+  clearInterval(collectionTimer);
   app.realtime.closeAll();
   server.close();
   server.closeAllConnections();
