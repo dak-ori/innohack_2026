@@ -1,40 +1,15 @@
-// Chat test helpers: confirmed groups formed through the matching services, and a WebSocket
+// Chat test helpers: confirmed groups from before the pivot (see legacy-fixtures.ts) and a WebSocket
 // client that buffers server frames so a test can await the next frame of a type.
 import { WebSocket } from 'ws';
 import type { ClientFrame, ServerFrame } from '../src/shared/api.ts';
-import type { CategoryId } from '../src/shared/domain.ts';
-import type { AppContext } from '../src/server/context.ts';
 import { WEBSOCKET_PATH } from '../src/server/http/websocket.ts';
-import { registerRequest } from '../src/server/services/match-requests.ts';
-import { dayKey, fixtureUser, form, requestOf, type FixtureUser } from '../src/scenarios/match-fixtures.ts';
 import type { TestClient, TestServer } from './helpers.ts';
 
-export interface Group {
-  users: FixtureUser[];
-  meetingId: string;
-}
-
 /**
- * Registers `labels.length` fixture users for `category` (three days ahead, 19:00–22:00, group of
- * exactly that size) and runs matching. Without `settle: false` the bot job finishes too.
+ * A confirmed legacy group of `labels.length` fixture users for `category` (three days ahead, 19:00,
+ * a group of exactly that size) with its chat room. Without `settle: false` the bot job finishes too.
  */
-export async function formGroup(app: AppContext, category: CategoryId, labels: readonly string[], options: { settle?: boolean } = {}): Promise<Group> {
-  const users = labels.map((label) => fixtureUser(app, label, { tokens: 20 }));
-  const windows = [{ date: dayKey(app, 3), start: '19:00', end: '22:00' }];
-  for (const u of users) registerRequest(app, u.id, form(app, u, category, { windows, sizeMin: labels.length, sizeMax: labels.length }));
-  if (options.settle === false) {
-    // Run only until the meeting exists; queued bot jobs stay for the test to observe.
-    for (let turn = 0; requestOf(app, users[0] as FixtureUser, category).meeting === null; turn += 1) {
-      if (turn > 1000) throw new Error(`no ${category} group formed`);
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-  } else {
-    await app.jobs.idle();
-  }
-  const meeting = requestOf(app, users[0] as FixtureUser, category).meeting;
-  if (!meeting) throw new Error(`no ${category} group formed`);
-  return { users, meetingId: meeting.id };
-}
+export { formLegacyGroup as formGroup, type LegacyGroup as Group } from './legacy-fixtures.ts';
 
 type FrameOf<T extends ServerFrame['type']> = Extract<ServerFrame, { type: T }>;
 

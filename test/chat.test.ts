@@ -1,6 +1,8 @@
-// Members-only chat (FR-06, FR-07, NFR-02, NFR-04): room creation in both escrow outcomes, HTTP and
-// WebSocket access control, payload keys, live delivery, history, ordering, reconnection, message
-// limits, in-app notifications, the AI manager's three prepared messages and the gated generator.
+// Members-only chat (FR-06, FR-07, NFR-02, NFR-04) of meetings from before the pivot: the room of a
+// confirmed meeting and none for an escrow_failed record, HTTP and WebSocket access control, payload
+// keys, live delivery, history, ordering, reconnection, message limits, in-app notifications, the
+// AI manager's three prepared messages and the gated generator. The meetings are legacy records
+// built by legacy-fixtures.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type {
@@ -19,16 +21,16 @@ import { sampleWeather } from '../src/server/sample-weather.ts';
 import { preparedSentences, type BotFacts } from '../src/server/services/bot-sentences.ts';
 import { botFacts } from '../src/server/services/chat-bot.ts';
 import { createRoom, getRoom, listRooms, postMessage } from '../src/server/services/chat.ts';
-import { registerRequest } from '../src/server/services/match-requests.ts';
-import { meetingStatus } from '../src/server/services/matching.ts';
 import { listNotifications, notify } from '../src/server/services/notifications.ts';
-import { requestRefund } from '../src/server/services/wallet.ts';
-import { dayKey, fixtureUser, form, requestOf } from '../src/scenarios/match-fixtures.ts';
 import { formGroup, RefusedError, TestSocket } from './chat-helpers.ts';
 import { startTestServer, type TestClient, type TestServer } from './helpers.ts';
+import { legacyEscrowFailure, legacyGroup, legacyUser } from './legacy-fixtures.ts';
 
 const roomCount = (app: AppContext, roomId: string) =>
   (app.db.prepare('SELECT COUNT(*) AS n FROM chat_rooms WHERE id = ?').get(roomId) as { n: number }).n;
+
+const meetingStatus = (app: AppContext, meetingId: string) =>
+  (app.db.prepare('SELECT status FROM meetings WHERE id = ?').get(meetingId) as { status: string } | undefined)?.status;
 
 /** Every key anywhere in a JSON value. */
 function allKeys(value: unknown, keys = new Set<string>()): Set<string> {
@@ -62,22 +64,17 @@ test('a confirmed meeting gets exactly one room with exactly its members; an esc
   );
   for (const u of group.users) assert.deepEqual(listRooms(app, u.id).rooms.map((r) => r.id), [group.meetingId]);
 
-  // H can afford the escrow when registering, then refunds before the matching run: the group fails.
-  const efg = ['E', 'F', 'G'].map((label) => fixtureUser(app, label, { tokens: 20 }));
-  const h = fixtureUser(app, 'H', { tokens: 6 });
-  const windows = [{ date: dayKey(app, 3), start: '19:00', end: '22:00' }];
-  for (const u of [...efg, h]) registerRequest(app, u.id, form(app, u, 'boardgame', { windows, sizeMin: 4, sizeMax: 4 }));
-  requestRefund(app, h.id, { amount: 6, idempotencyKey: 'h-refund' });
-  await app.jobs.idle();
-  const failedId = requestOf(app, h, 'boardgame').escrowFailure?.meetingId;
-  assert.ok(failedId);
-  assert.equal(meetingStatus(app, failedId), 'escrow_failed');
-  assert.equal(roomCount(app, failedId), 0);
-  for (const u of [...efg, h]) {
+  // A group attempt whose escrow failed before the pivot: nobody was debited, and the record has no
+  // room and can never get one.
+  const failed = legacyEscrowFailure(app, 'boardgame', ['E', 'F', 'G', 'H']);
+  assert.equal(meetingStatus(app, failed.meetingId), 'escrow_failed');
+  assert.equal(roomCount(app, failed.meetingId), 0);
+  assert.throws(() => createRoom(app, failed.meetingId), /only a confirmed meeting/);
+  assert.equal(roomCount(app, failed.meetingId), 0);
+  for (const u of failed.users) {
     assert.deepEqual(listRooms(app, u.id).rooms, []);
-    assert.deepEqual(listNotifications(app, u.id).notifications, [], 'no match_formed or room_opened for a failed group');
+    assert.deepEqual(listNotifications(app, u.id).notifications, [], 'no room_opened for a failed group');
   }
-  assert.throws(() => createRoom(app, failedId), /only a confirmed meeting/);
 
   const totals = app.db
     .prepare("SELECT (SELECT COUNT(*) FROM meetings WHERE status = 'confirmed') AS confirmed, (SELECT COUNT(*) FROM chat_rooms) AS rooms")
@@ -92,7 +89,7 @@ test('only members read a room, its messages and members over HTTP: 401 without 
   const server = await startTestServer();
   t.after(() => server.close());
   const group = await formGroup(server.app, 'futsal', ['A', 'B', 'C', 'D']);
-  const outsider = fixtureUser(server.app, 'X', { tokens: 20 });
+  const outsider = legacyUser(server.app, 'X');
   const room = `/api/chat/rooms/${group.meetingId}`;
   const paths = [room, `${room}/members`, `${room}/messages`, `${room}/messages?afterSeq=0`];
 
@@ -130,7 +127,7 @@ test('the WebSocket refuses a handshake without a session (401) or from another 
   const server = await startTestServer();
   t.after(() => server.close());
   const group = await formGroup(server.app, 'futsal', ['A', 'B', 'C', 'D']);
-  const outsider = fixtureUser(server.app, 'X', { tokens: 20 });
+  const outsider = legacyUser(server.app, 'X');
 
   await assert.rejects(TestSocket.open(server, null), (error: unknown) => error instanceof RefusedError && error.status === 401);
   const x = await loggedIn(server, outsider.id);
@@ -275,15 +272,14 @@ test('match_formed and room_opened notify every member, live to connected users,
   const server = await startTestServer();
   t.after(() => server.close());
   const app = server.app;
-  const users = ['A', 'B', 'C', 'D'].map((label) => fixtureUser(app, label, { tokens: 20 }));
+  const users = ['A', 'B', 'C', 'D'].map((label) => legacyUser(app, label));
   const [ua, ub] = users;
   if (!ua || !ub) throw new Error('fixture users expected');
   const a = await loggedIn(server, ua.id);
   const aSocket = await TestSocket.open(server, a);
   t.after(() => aSocket.close());
 
-  const windows = [{ date: dayKey(app, 3), start: '19:00', end: '22:00' }];
-  for (const u of users) registerRequest(app, u.id, form(app, u, 'futsal', { windows, sizeMin: 4, sizeMax: 4 }));
+  const roomId = legacyGroup(app, 'futsal', users).meetingId;
   // Both are committed together, so each push carries the current unread count: 2.
   const formed = await aSocket.next('notification', (f) => f.notification.type === 'match_formed');
   assert.equal(formed.unread, 2);
@@ -291,7 +287,6 @@ test('match_formed and room_opened notify every member, live to connected users,
   const opened = await aSocket.next('notification', (f) => f.notification.type === 'room_opened');
   assert.equal(opened.unread, 2);
   await app.jobs.idle();
-  const roomId = requestOf(app, ua, 'futsal').meeting?.id;
   assert.equal(opened.notification.link, `/chat/${roomId}`);
 
   for (const u of users) {
@@ -330,8 +325,9 @@ test('match_formed and room_opened notify every member, live to connected users,
 
 test('the notification service accepts a new event type without a schema change', () => {
   const app = createIsolatedContext();
-  notify(app, 'u01', { type: 'refund_settled', title: '환불 완료', body: '테스트', link: null });
-  assert.deepEqual(listNotifications(app, 'u01').notifications.map((n) => n.type), ['refund_settled']);
+  const user = legacyUser(app, 'A');
+  notify(app, user.id, { type: 'refund_settled', title: '환불 완료', body: '테스트', link: null });
+  assert.deepEqual(listNotifications(app, user.id).notifications.map((n) => n.type), ['refund_settled']);
   app.db.close();
 });
 
@@ -365,10 +361,8 @@ test('offline meeting: icebreaker from the members’ facts, venue with alternat
   assert.ok(room.venue);
   assert.ok(second.body.includes(room.venue.name));
   assert.deepEqual(second.labels, ['준비된 문장', '샘플 시설', '샘플 이동시간']);
-  for (const u of group.users) {
-    const minutes = requestOf(app, u, 'futsal').meeting?.members.find((m) => m.isMe)?.travelMinutes;
-    assert.ok(second.body.includes(`매칭${u.label} ${minutes}분`), `${u.label}'s travel time`);
-  }
+  // Every fixture member is 15 minutes (샘플 이동시간) from the meeting's venue.
+  for (const u of group.users) assert.ok(second.body.includes(`매칭${u.label} 15분`), `${u.label}'s travel time`);
   assert.match(second.body, /함께 검토한 다른 후보: .+분/);
   const w = sampleWeather(room.venue.district, seoulDateKey(room.startsAt));
   assert.ok(weather.body.includes(`${districtOf(room.venue.district).label} 날씨`));
