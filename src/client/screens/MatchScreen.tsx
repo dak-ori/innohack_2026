@@ -1,59 +1,69 @@
-// 매칭: the condition form with consent (FR-04) and my requests with their groups (FR-05).
-// Matching runs as a background job; the list refreshes itself while a run is pending or a request
-// is waiting, so a formed group appears without a manual reload.
+// 매칭: my existing requests with their groups. A request can be withdrawn, and one short of demo
+// tokens can be put back in the queue after a 관리자 재지급. Entering new conditions is not part of
+// this screen yet: it arrives with the intake step (자연어 → 확인 → 대기열 등록), and the screen says so
+// instead of showing a form that cannot register anything.
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
-import type {
-  MatchConditionsInput,
-  MatchOptions,
-  MatchRequestResponse,
-  MatchRequestsResponse,
-  MatchRequestView,
-  MatchSuggestion,
-} from '../../shared/api.ts';
-import { categoryLabel } from '../../shared/domain.ts';
+import type { MatchRequestResponse, MatchRequestsResponse, MatchRequestView } from '../../shared/api.ts';
+import { MEETING_KINDS, SELECTABLE_CATEGORIES } from '../../shared/domain.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
-import { Card, Notice, PageHeader } from '../components/ui.tsx';
+import { TokenShortage } from '../components/TokenShortage.tsx';
+import { Button, Card, Notice, PageHeader } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
-import { MatchForm } from './MatchForm.tsx';
 import { RequestCard, type RequestActions } from './MatchRequests.tsx';
+import '../styles/match.css';
 
-/** How often the list refreshes while something is pending. */
+/** How often the list refreshes while a run is pending or a request waits. */
 const REFRESH_MS = 2500;
 
-interface Message {
-  tone: 'success' | 'error' | 'info';
-  text: string;
-  topUp?: boolean;
-}
+type Message = { kind: 'success' | 'error'; text: string } | { kind: 'shortage'; text: string };
+
+const KIND_NOTES: Record<'conditional' | 'fixed', string> = {
+  conditional: '날짜와 장소를 해양·기상 자료에 맞춰 함께 고릅니다.',
+  fixed: '경기가 날짜와 장소를 정하고, 응원 구역과 인원만 맞춥니다.',
+};
+
+/** The categories the upcoming intake will accept, by 모임 유형. */
+const UPCOMING = MEETING_KINDS.flatMap((kind) =>
+  kind.id === 'legacy'
+    ? []
+    : [
+        {
+          id: kind.id,
+          label: kind.label,
+          note: KIND_NOTES[kind.id],
+          categories: SELECTABLE_CATEGORIES.filter((c) => c.kind === kind.id).map((c) => c.label),
+        },
+      ],
+);
 
 export function MatchScreen() {
   const { state } = useSession();
   const userId = state.status === 'ready' ? (state.session?.user.id ?? '') : '';
 
-  const [options, setOptions] = useState<MatchOptions | null>(null);
   const [list, setList] = useState<MatchRequestsResponse | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
-  const [formKey, setFormKey] = useState(0);
 
-  const loadOptions = useCallback(async () => {
-    setOptions(await api<MatchOptions>('GET', '/api/match/options'));
-  }, []);
   const loadList = useCallback(async () => {
-    setList(await api<MatchRequestsResponse>('GET', `/api/users/${userId}/match-requests`));
+    try {
+      setList(await api<MatchRequestsResponse>('GET', `/api/users/${userId}/match-requests`));
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    }
   }, [userId]);
 
   useEffect(() => {
-    Promise.all([loadOptions(), loadList()]).catch((error: unknown) => setMessage({ tone: 'error', text: errorMessage(error) }));
-  }, [loadOptions, loadList]);
+    void loadList();
+  }, [loadList]);
 
+  // The list changes outside this screen (a matching run, a 관리자 재지급 followed by a resume in
+  // another tab): refresh on focus and, while something is pending, on a timer.
   const active = list !== null && (list.matchingPending || list.requests.some((r) => r.status === 'waiting'));
   useEffect(() => {
     const refresh = () => {
-      // A finished run changes both the list and the available balance (escrow).
-      if (document.visibilityState === 'visible') Promise.all([loadList(), loadOptions()]).catch(() => undefined);
+      if (document.visibilityState === 'visible') void loadList();
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -63,34 +73,19 @@ export function MatchScreen() {
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(timer);
     };
-  }, [active, loadList, loadOptions]);
+  }, [active, loadList]);
 
-  async function act(run: () => Promise<MatchRequestView>, success: (r: MatchRequestView) => string) {
+  async function act(run: () => Promise<MatchRequestView>, success: string) {
     setBusy(true);
     setMessage(null);
     try {
-      const request = await run();
-      setMessage({ tone: 'success', text: success(request) });
-      await Promise.all([loadList(), loadOptions()]);
+      await run();
+      // Show the result together with the list it changed.
+      await loadList();
+      setMessage({ kind: 'success', text: success });
     } catch (error) {
-      setMessage({ tone: 'error', text: errorMessage(error), topUp: error instanceof ApiError && error.code === 'insufficient_balance' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function register(input: MatchConditionsInput, consent: boolean) {
-    setErrors({});
-    setBusy(true);
-    setMessage(null);
-    try {
-      const { request } = await api<MatchRequestResponse>('POST', `/api/users/${userId}/match-requests`, { ...input, consent });
-      setMessage({ tone: 'success', text: `${categoryLabel(request.category)} 대기열에 등록했습니다. 매칭 결과는 아래에 자동으로 표시됩니다.` });
-      setFormKey((k) => k + 1);
-      await Promise.all([loadList(), loadOptions()]);
-    } catch (error) {
-      if (error instanceof ApiError) setErrors(error.fields);
-      setMessage({ tone: 'error', text: errorMessage(error), topUp: error instanceof ApiError && error.code === 'insufficient_balance' });
+      const shortage = error instanceof ApiError && error.code === 'insufficient_balance';
+      setMessage({ kind: shortage ? 'shortage' : 'error', text: errorMessage(error) });
     } finally {
       setBusy(false);
     }
@@ -99,26 +94,33 @@ export function MatchScreen() {
   const base = `/api/users/${userId}/match-requests`;
   const actions: RequestActions = {
     busy,
-    withdraw: (r) => void act(async () => (await api<MatchRequestResponse>('POST', `${base}/${r.id}/withdraw`)).request, () => '대기를 취소했습니다. 토큰은 움직이지 않았습니다.'),
-    resume: (r) => void act(async () => (await api<MatchRequestResponse>('POST', `${base}/${r.id}/resume`)).request, () => '다시 대기열에 넣었습니다. 원래 순서를 유지합니다.'),
-    apply: (r, s: MatchSuggestion) =>
+    withdraw: (r) =>
       void act(
-        async () => (await api<MatchRequestResponse>('POST', `${base}/${r.id}/apply-suggestion`, { suggestionId: s.id, consent: true })).request,
-        () => '조건을 바꿨습니다. 매칭을 다시 계산합니다.',
+        async () => (await api<MatchRequestResponse>('POST', `${base}/${r.id}/withdraw`)).request,
+        '대기를 취소했습니다. 토큰은 움직이지 않았습니다.',
+      ),
+    resume: (r) =>
+      void act(
+        async () => (await api<MatchRequestResponse>('POST', `${base}/${r.id}/resume`)).request,
+        '다시 대기열에 넣었습니다. 처음 등록한 순서를 유지합니다.',
       ),
   };
 
   return (
     <div className="screen">
-      <PageHeader title="매칭" description="조건을 입력하면 AI 매칭 엔진이 조건과 점수로 가장 잘 맞는 그룹을 찾습니다." />
-      {message && (
-        <Notice tone={message.tone}>
-          <p>{message.text}</p>
-          {message.topUp && (
-            <Link to="/wallet" className="btn btn-secondary">
-              지갑에서 충전하기
-            </Link>
-          )}
+      <PageHeader title="매칭" description="등록한 매칭 요청과 성사된 모임을 확인합니다." />
+      {message &&
+        (message.kind === 'shortage' ? (
+          <TokenShortage detail={message.text} />
+        ) : (
+          <Notice tone={message.kind}>{message.text}</Notice>
+        ))}
+      {loadError && (
+        <Notice tone="error">
+          <p>{loadError}</p>
+          <Button variant="secondary" onClick={() => void loadList()}>
+            다시 시도
+          </Button>
         </Notice>
       )}
       <div className="grid match-grid">
@@ -126,22 +128,35 @@ export function MatchScreen() {
           <h2 id="my-requests" className="card-title">
             내 매칭 요청 {list?.matchingPending && <span className="muted small">· 매칭 계산 중…</span>}
           </h2>
-          {!list || !options ? (
-            <p className="muted">불러오는 중…</p>
+          {!list ? (
+            !loadError && <p className="muted">불러오는 중…</p>
           ) : list.requests.length === 0 ? (
             <Card>
-              <p className="muted">아직 등록한 요청이 없습니다.</p>
+              <p className="muted">등록한 요청이 없습니다.</p>
             </Card>
           ) : (
-            list.requests.map((r) => <RequestCard key={r.id} request={r} options={options} actions={actions} />)
+            list.requests.map((r) => <RequestCard key={r.id} request={r} actions={actions} />)
           )}
         </section>
-        <Card title="조건 입력">
-          {options ? (
-            <MatchForm key={formKey} options={options} today={options.today} busy={busy} errors={errors} onSubmit={(input, consent) => void register(input, consent)} />
-          ) : (
-            <p className="muted">불러오는 중…</p>
-          )}
+        <Card title="새 모임 조건 입력">
+          <Notice>
+            <p>
+              <strong>준비 중</strong> — 원하는 모임을 문장으로 적고, 정리된 조건을 확인한 뒤 대기열에 등록하는 입력은
+              다음 단계에서 제공됩니다. 지금은 이 화면에서 새 요청을 등록할 수 없습니다.
+            </p>
+            <p>이미 등록한 요청은 &lsquo;내 매칭 요청&rsquo; 목록에서 확인하고, 대기를 취소하거나 다시 대기열에 넣을 수 있습니다.</p>
+          </Notice>
+          <p className="muted small">입력이 열리면 신청할 수 있는 종목</p>
+          <dl className="upcoming-kinds">
+            {UPCOMING.map((kind) => (
+              <div key={kind.id}>
+                <dt>
+                  {kind.label} · {kind.categories.join(' · ')}
+                </dt>
+                <dd className="muted small">{kind.note}</dd>
+              </div>
+            ))}
+          </dl>
         </Card>
       </div>
     </div>

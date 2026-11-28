@@ -1,19 +1,21 @@
-// 내 매칭 요청: status, waiting reason with counts and suggestions (applied only after confirmation),
-// and for a matched request the group view — members, teams, time, 샘플 시설, 샘플 이동시간, 매칭 이유, escrow.
+// 내 매칭 요청: status, and for a matched request the group view — members, teams, time, 샘플 시설,
+// 샘플 이동시간, 매칭 이유, escrow. A request in a category from before the pivot keeps its label with
+// an "이전 기록" chip. A request short of tokens ("데모 토큰 부족") is resumed by its owner after a
+// 관리자 재지급; waiting and short requests can be withdrawn.
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { MatchOptions, MatchRequestView, MatchSuggestion, MeetingView } from '../../shared/api.ts';
-import { categoryLabel, districtLabel, requestStatusLabel, waitingReasonLabel } from '../../shared/domain.ts';
-import { consentTerms, reasonLines } from '../../shared/match-text.ts';
+import type { MatchRequestView, MeetingView } from '../../shared/api.ts';
+import { categoryLabel, categoryOf, districtLabel, requestStatusLabel, waitingReasonLabel } from '../../shared/domain.ts';
+import { reasonLines } from '../../shared/match-text.ts';
 import { formatSeoulDateTime, formatSeoulRange } from '../../shared/time.ts';
-import { Button, Chip, Notice, SourceLabel } from '../components/ui.tsx';
 import { MatchSummary } from '../components/MatchSummary.tsx';
+import { TokenShortage } from '../components/TokenShortage.tsx';
+import { Button, Chip, Notice, SourceLabel } from '../components/ui.tsx';
 
 export interface RequestActions {
   busy: boolean;
   withdraw(request: MatchRequestView): void;
   resume(request: MatchRequestView): void;
-  apply(request: MatchRequestView, suggestion: MatchSuggestion): void;
 }
 
 const krw = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -75,14 +77,16 @@ function MeetingPanel({ meeting }: { meeting: MeetingView }) {
         <dd>
           {meeting.venue ? (
             <span className="row">
-              {meeting.venue.name} · {districtLabel(meeting.venue.district)} · 1인 {krw(meeting.venue.costKrw)}
+              {meeting.venue.name} · {districtLabel(meeting.venue.district)}
+              {/* The facility fee of a sample venue recorded before the pivot; it is not a token price. */}
+              {meeting.venue.costKrw > 0 && ` · 시설 이용료 1인 ${krw(meeting.venue.costKrw)}`}
               <SourceLabel>샘플 시설</SourceLabel>
             </span>
           ) : (
             '온라인 모임 (장소 없음)'
           )}
         </dd>
-        <dt>예치금</dt>
+        <dt>예치</dt>
         <dd>
           {meeting.escrow.held ? (
             <span className="status-chip status-matched">{meeting.escrow.amount}토큰 예치됨</span>
@@ -115,102 +119,6 @@ function MeetingPanel({ meeting }: { meeting: MeetingView }) {
   );
 }
 
-function SuggestionItem({
-  request,
-  suggestion,
-  options,
-  actions,
-}: {
-  request: MatchRequestView;
-  suggestion: MatchSuggestion;
-  options: MatchOptions;
-  actions: RequestActions;
-}) {
-  const [confirming, setConfirming] = useState(false);
-  const [agreed, setAgreed] = useState(false);
-  const terms = consentTerms(suggestion.conditions, {
-    escrowTokens: options.escrowTokens,
-    tokenPriceKrw: options.tokenPriceKrw,
-    freeCancellationHours: options.freeCancellationHours,
-    noShowPenaltyPoints: options.noShowPenaltyPoints,
-    meetingMinutes: options.meetingMinutes[request.category],
-  });
-  return (
-    <li className="suggestion">
-      <span>
-        {suggestion.label} <span className="muted small">→ 지금 {suggestion.groupSize}명 그룹이 가능합니다</span>
-      </span>
-      {!confirming ? (
-        <Button variant="secondary" disabled={actions.busy} onClick={() => setConfirming(true)}>
-          이 조건으로 바꾸기
-        </Button>
-      ) : (
-        <div className="confirm-box">
-          <p>
-            <strong>바뀐 조건으로 다시 동의해 주세요.</strong> 확인하기 전에는 요청이 바뀌지 않습니다.
-          </p>
-          <ul>
-            {terms.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-          <label className="check">
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            바뀐 내용을 확인했고 동의합니다
-          </label>
-          <div className="button-row">
-            <Button variant="secondary" onClick={() => setConfirming(false)}>
-              그대로 두기
-            </Button>
-            <Button disabled={!agreed || actions.busy} onClick={() => actions.apply(request, suggestion)}>
-              변경 확인
-            </Button>
-          </div>
-        </div>
-      )}
-    </li>
-  );
-}
-
-function WaitingPanel({
-  request,
-  options,
-  actions,
-}: {
-  request: MatchRequestView;
-  options: MatchOptions;
-  actions: RequestActions;
-}) {
-  const waiting = request.waiting;
-  if (!waiting) return null;
-  if (waiting.reason === null) return <p className="muted">매칭을 계산하고 있습니다…</p>;
-  return (
-    <div className="stack">
-      <p>
-        <strong>{waitingReasonLabel(waiting.reason)}</strong>
-        <br />
-        <span className="muted small">
-          조건이 맞는 사람 {waiting.compatible}명 / 필요 {waiting.needed}명 (나 포함)
-        </span>
-      </p>
-      {waiting.suggestions.length > 0 ? (
-        <>
-          <p className="small">조건을 하나만 바꾸면 지금 바로 모일 수 있어요.</p>
-          <ul className="suggestion-list">
-            {waiting.suggestions.map((s) => (
-              <SuggestionItem key={s.id} request={request} suggestion={s} options={options} actions={actions} />
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p className="muted small">
-          지금 대기열로는 조건 하나만 바꿔서 모일 수 있는 방법이 없습니다. 새 참가자를 기다립니다.
-        </p>
-      )}
-    </div>
-  );
-}
-
 function WithdrawButton({ request, actions }: { request: MatchRequestView; actions: RequestActions }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
@@ -235,21 +143,17 @@ function WithdrawButton({ request, actions }: { request: MatchRequestView; actio
   );
 }
 
-export function RequestCard({
-  request,
-  options,
-  actions,
-}: {
-  request: MatchRequestView;
-  options: MatchOptions;
-  actions: RequestActions;
-}) {
+export function RequestCard({ request, actions }: { request: MatchRequestView; actions: RequestActions }) {
   const c = request.conditions;
   const failure = request.escrowFailure;
+  const legacy = !categoryOf(request.category).selectable;
   return (
     <article className="request card">
       <div className="card-head">
-        <h3 className="card-title">{categoryLabel(request.category)}</h3>
+        <h3 className="card-title row">
+          {categoryLabel(request.category)}
+          {legacy && <Chip>이전 기록</Chip>}
+        </h3>
         <span className={`status-chip status-${request.status}`}>{requestStatusLabel(request.status)}</span>
       </div>
       <p className="muted small">
@@ -259,32 +163,43 @@ export function RequestCard({
         {formatSeoulDateTime(request.createdAt)}
       </p>
 
-      {failure &&
-        (failure.mine ? (
-          <Notice tone="error">
-            <p>
-              예치금이 {failure.missing ?? options.escrowTokens}토큰 부족해 그룹이 확정되지 않았습니다. 다른 멤버의
-              토큰도 차감되지 않았습니다.
-            </p>
-            <div className="button-row">
-              <Link to="/wallet" className="btn btn-secondary">
-                지갑에서 충전하기
-              </Link>
-              {request.status === 'needs_charge' && (
-                <Button disabled={actions.busy} onClick={() => actions.resume(request)}>
-                  충전했어요, 다시 대기
-                </Button>
-              )}
-            </div>
-          </Notice>
-        ) : (
-          <Notice tone="info">
-            다른 멤버의 예치금이 부족해 지난 그룹이 확정되지 않았습니다. 토큰은 차감되지 않았고 대기 순서는
-            그대로입니다.
-          </Notice>
-        ))}
+      {request.status === 'needs_charge' && (
+        <TokenShortage
+          detail={
+            failure?.mine && failure.missing !== null
+              ? `예치할 토큰이 ${failure.missing}토큰 모자라 그룹이 확정되지 않았습니다. 다른 멤버의 토큰도 예치되지 않았습니다.`
+              : '예치할 토큰이 모자라 이 요청은 대기열에서 빠져 있습니다.'
+          }
+        >
+          <p className="small">재지급을 받은 뒤 다시 대기열에 넣으면 처음 등록한 순서 그대로 이어집니다.</p>
+          <div className="button-row">
+            <Button disabled={actions.busy} onClick={() => actions.resume(request)}>
+              다시 대기열에 넣기
+            </Button>
+            <Link to="/wallet" className="btn btn-secondary">
+              지갑에서 잔액 확인
+            </Link>
+          </div>
+        </TokenShortage>
+      )}
+      {request.status === 'waiting' && failure && !failure.mine && (
+        <Notice tone="info">
+          다른 멤버의 예치 토큰이 모자라 지난 그룹이 확정되지 않았습니다. 내 토큰은 예치되지 않았고 대기 순서는
+          그대로입니다.
+        </Notice>
+      )}
 
-      {request.status === 'waiting' && <WaitingPanel request={request} options={options} actions={actions} />}
+      {request.status === 'waiting' &&
+        (request.waiting?.reason ? (
+          <p>
+            <strong>{waitingReasonLabel(request.waiting.reason)}</strong>
+          </p>
+        ) : (
+          <p className="muted">대기열에 등록되어 있습니다.</p>
+        ))}
+      {legacy && (request.status === 'waiting' || request.status === 'needs_charge') && (
+        <p className="muted small">전환 이전 종목의 요청입니다. 이 종목은 새로 신청할 수 없으며, 대기를 취소할 수 있습니다.</p>
+      )}
       {request.meeting && <MeetingPanel meeting={request.meeting} />}
       {(request.status === 'waiting' || request.status === 'needs_charge') && (
         <WithdrawButton request={request} actions={actions} />
