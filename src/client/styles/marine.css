@@ -1,0 +1,133 @@
+/* DataSourceLabel, AssessmentCard and PlaceMapLink. Uses the tokens from styles.css. */
+
+.data-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.data-source-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.data-source-failure {
+  flex-basis: 100%;
+  color: var(--color-mock);
+  overflow-wrap: anywhere;
+}
+
+.assessment {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.assessment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.assessment-verdict {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.assessment-eligible {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.assessment-blocked {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.assessment-unknown {
+  background: var(--color-mock-soft);
+  color: var(--color-mock);
+}
+
+.assessment-score {
+  font-weight: 700;
+}
+
+.assessment-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.assessment-table th,
+.assessment-table td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.assessment-table th {
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+.assessment-over {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.assessment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.assessment-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.assessment-caption {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-mock-soft);
+  color: var(--color-mock);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.place-map {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.place-map-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.place-map-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--tap);
+  color: var(--color-primary-dark);
+  font-weight: 600;
+}
