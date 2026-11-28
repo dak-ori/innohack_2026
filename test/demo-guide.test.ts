@@ -1,37 +1,53 @@
+// The operator buttons of the demo panel, pressed over HTTP in the order the guide's 정상 참석,
+// 노쇼 and 판정 정정 sections describe, on a meeting recorded before the pivot. Such a meeting keeps
+// the terms it was confirmed under: a 6-token escrow, the whole forfeit shared among attendees.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ActivePreset } from '../src/shared/presets.ts';
 import type { MeetingAttendance } from '../src/shared/attendance.ts';
 import { getBalances, verifyLedger } from '../src/server/services/ledger.ts';
 import { reputation } from '../src/server/services/reputation.ts';
 import { startTestServer } from './helpers.ts';
+import { installLegacyPlaces, legacyMeeting, legacyUser } from './retire-fixtures.ts';
 
-for (const preset of ['offline-normal', 'no-show', 'verification-reversal'] as const)
-  test(`guide HTTP buttons in order: ${preset}`, async () => {
+const USERS = ['g1', 'g2', 'g3', 'g4'] as const;
+const LAST = 'g4';
+
+for (const flow of ['offline-normal', 'no-show', 'verification-reversal'] as const)
+  test(`guide HTTP buttons in order on a legacy meeting: ${flow}`, async () => {
     const server = await startTestServer();
     try {
+      const { app } = server;
+      installLegacyPlaces(app);
+      for (const id of USERS) legacyUser(app, id, { tokens: 20 });
+      const { meetingId: id } = legacyMeeting(app, {
+        category: 'futsal',
+        startsAt: '2026-12-01T10:00:00.000Z',
+        minutes: 120,
+        venueId: 'lv-futsal-haeundae',
+        members: USERS.map((userId, i) => ({ userId, travelMinutes: 15, team: i % 2 === 0 ? 1 : 2 })),
+      });
+      await app.jobs.idle();
+      for (const userId of USERS) assert.deepEqual(getBalances(app, userId), { available: 14, escrow: 6 });
+
       const client = server.client();
-      const loaded = await client.post<{ preset: ActivePreset }>('/api/demo/presets', { id: preset });
-      assert.equal(loaded.status, 200);
-      const id = loaded.body.preset.meetingId!;
-      assert.ok(id);
+      await client.switchUser('g1');
       const base = `/api/demo/meetings/${id}`;
       const post = async (path: string, body: unknown) =>
         assert.equal((await client.post(base + path, body)).status, 200);
-      if (preset === 'offline-normal') {
-        for (const userId of loaded.body.preset.userIds) await post('/verify', { userId });
-        for (const userId of loaded.body.preset.userIds)
-          assert.deepEqual(getBalances(server.app, userId), { available: 20, escrow: 0 });
+      await post('/clock', { target: 'open' });
+      if (flow === 'offline-normal') {
+        for (const userId of USERS) await post('/verify', { userId });
+        for (const userId of USERS) assert.deepEqual(getBalances(app, userId), { available: 20, escrow: 0 });
         await post('/clock', { target: 'end' });
         assert.equal((await client.get<{ available: boolean }>(`/api/meetings/${id}/ratings`)).body.available, true);
       } else {
-        if (preset === 'verification-reversal') {
+        if (flow === 'verification-reversal') {
           await post('/clock', { target: 'start' });
-          await client.switchUser('u04');
+          await client.switchUser(LAST);
           const view = await client.get<MeetingAttendance>(`/api/meetings/${id}/attendance`);
           assert.equal(
             (
-              await client.post(`/api/meetings/${id}/users/u04/checkin`, {
+              await client.post(`/api/meetings/${id}/users/${LAST}/checkin`, {
                 factor: 'location',
                 source: 'demo',
                 lat: view.body.venue!.lat,
@@ -41,22 +57,21 @@ for (const preset of ['offline-normal', 'no-show', 'verification-reversal'] as c
             200,
           );
         }
-        await post('/no-show', { userIds: ['u04'] });
-        assert.deepEqual(getBalances(server.app, 'u04'), { available: 14, escrow: 6 });
+        await post('/no-show', { userIds: [LAST] });
+        assert.deepEqual(getBalances(app, LAST), { available: 14, escrow: 6 });
         await post('/clock', { target: 'confirmation' });
         assert.deepEqual(
-          loaded.body.preset.userIds.map((u) => getBalances(server.app, u).available),
+          USERS.map((u) => getBalances(app, u).available),
           [22, 22, 22, 14],
         );
-        assert.equal(reputation(server.app, 'u04').manner, 2.5);
-        if (preset === 'verification-reversal') {
-          await post('/corrections/u04', { note: '현장 코드 인증 장애 확인' });
-          for (const userId of loaded.body.preset.userIds)
-            assert.deepEqual(getBalances(server.app, userId), { available: 20, escrow: 0 });
-          assert.equal(reputation(server.app, 'u04').manner, 3);
+        assert.equal(reputation(app, LAST).manner, 2.5);
+        if (flow === 'verification-reversal') {
+          await post(`/corrections/${LAST}`, { note: '현장 코드 인증 장애 확인' });
+          for (const userId of USERS) assert.deepEqual(getBalances(app, userId), { available: 20, escrow: 0 });
+          assert.equal(reputation(app, LAST).manner, 3);
         }
       }
-      assert.equal(verifyLedger(server.app).ok, true);
+      assert.equal(verifyLedger(app).ok, true);
     } finally {
       await server.close();
     }
