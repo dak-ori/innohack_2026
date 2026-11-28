@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import type { HealthResponse } from '../src/shared/api.ts';
 import { FIXED_DEMO_EPOCH, createIsolatedContext } from '../src/server/context.ts';
-import { afterCommit, openDatabase, tableNames, transaction } from '../src/server/db.ts';
+import { afterCommit, LEGACY_SCHEMA_VERSION, openDatabase, tableNames, transaction } from '../src/server/db.ts';
 import { startTestServer } from './helpers.ts';
 
 const countState = (db: ReturnType<typeof openDatabase>) =>
@@ -10,7 +10,10 @@ const countState = (db: ReturnType<typeof openDatabase>) =>
 
 test('schema is applied automatically when the database opens', () => {
   const db = openDatabase(':memory:');
-  assert.deepEqual(tableNames(db), [
+  const tables = tableNames(db);
+  // The tables of the marine-weather pivot come after those of earlier records; later tasks add more.
+  for (const added of ['work_shifts', 'token_grants']) assert.ok(tables.includes(added), added);
+  const earlier = [
     'app_state',
     'users',
     'user_interests',
@@ -42,7 +45,11 @@ test('schema is applied automatically when the database opens', () => {
     'meeting_summaries',
     'meeting_weather',
     'peer_ratings',
-  ]);
+  ];
+  assert.deepEqual([...tables].sort(), [...new Set([...earlier, ...tables])].sort(), 'no earlier table is missing');
+  const prePivot = openDatabase(':memory:', { migrateTo: LEGACY_SCHEMA_VERSION });
+  assert.deepEqual(tableNames(prePivot), earlier);
+  prePivot.close();
   db.close();
 });
 

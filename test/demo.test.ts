@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import type { ApiErrorBody, ClockState, SessionResponse, UserProfile } from '../src/shared/api.ts';
+import type { ApiErrorBody, ClockState, PublicProfile, SessionResponse } from '../src/shared/api.ts';
 import { parseDemoMode, readConfig } from '../src/server/config.ts';
 import { startTestServer } from './helpers.ts';
 
 const DEMO_ENDPOINTS: [method: 'GET' | 'POST', path: string, body?: unknown][] = [
   ['GET', '/api/demo/users'],
   ['POST', '/api/demo/switch-user', { userId: 'u01' }],
+  ['POST', '/api/demo/operator-session', { enabled: true }],
   ['POST', '/api/demo/reset'],
   ['GET', '/api/demo/clock'],
   ['POST', '/api/demo/clock/advance', { minutes: 60 }],
@@ -44,10 +45,12 @@ test('every control-panel endpoint is refused with 403 when DEMO_MODE is off', a
   assert.equal(health.body.demoMode, false);
 });
 
-test('control-panel endpoints work without login when DEMO_MODE is on', async () => {
+test('control-panel endpoints work without login when DEMO_MODE is on; 운영자 mode needs a session', async () => {
   const server = await startTestServer();
   after(() => server.close());
   const client = server.client();
+  assert.equal((await client.post('/api/demo/operator-session', { enabled: true })).status, 401, 'nobody is logged in yet');
+  // The list is in order: 사용자 전환 logs the client in before 운영자 mode is switched on.
   for (const [method, path, body] of DEMO_ENDPOINTS) {
     const res = await client.request(method, path, body);
     assert.equal(res.status, 200, `${method} ${path}`);
@@ -58,14 +61,14 @@ test('사용자 전환 logs in as any seeded user and replaces the current sessi
   const server = await startTestServer();
   after(() => server.close());
   const client = server.client();
-  const users = await client.get<{ users: UserProfile[] }>('/api/demo/users');
+  const users = await client.get<{ users: PublicProfile[] }>('/api/demo/users');
   assert.ok(users.body.users.length >= 60);
 
   await client.login('u01');
   const switched = await client.post<SessionResponse>('/api/demo/switch-user', { userId: 'u42' });
   assert.equal(switched.status, 200);
   assert.equal(switched.body.user.id, 'u42');
-  assert.equal(switched.body.provider, null);
+  assert.equal(switched.body.operator, false, 'a switched session never starts in 운영자 mode');
   assert.equal((await client.get<SessionResponse>('/api/me')).body.user.id, 'u42');
   assert.equal((server.app.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n, 1);
 
@@ -78,7 +81,11 @@ test('초기화 restores the seed and real time and keeps the presenter logged i
   after(() => server.close());
   const client = server.client();
   await client.login('u01');
-  await client.put('/api/users/u01/profile', { nickname: '변경됨', birthYear: 1997, gender: 'female', region: 'busan', district: 'busan-jung' });
+  const changed = await client.put('/api/users/u01/profile', {
+    nickname: '변경됨', birthYear: 1997, gender: 'female', region: 'busan', district: 'busan-jung', departure: 'busan-jung',
+    interests: [], work: { workType: 'day', dayWork: null, shifts: [] },
+  });
+  assert.equal(changed.status, 200);
   await client.post('/api/demo/clock/advance', { minutes: 600 });
 
   const reset = await client.post<ClockState>('/api/demo/reset');
