@@ -6,6 +6,7 @@ import type { CategoryId } from '../../shared/domain.ts';
 import { categoryLabel } from '../../shared/domain.ts';
 import { api, errorMessage } from '../api.ts';
 import { Button, Card, Field, Notice, SourceLabel } from '../components/ui.tsx';
+import { DEMO_DATA_RESET } from '../demo-events.ts';
 import { DemoSettlement } from './DemoSettlement.tsx';
 
 type DemoData = {
@@ -46,8 +47,8 @@ export function DemoAttendance() {
         .then((r) => setMeetings(r.meetings))
         .catch((e) => setError(errorMessage(e)));
     };
-    window.addEventListener('demo-preset-loaded', reset);
-    return () => window.removeEventListener('demo-preset-loaded', reset);
+    window.addEventListener(DEMO_DATA_RESET, reset);
+    return () => window.removeEventListener(DEMO_DATA_RESET, reset);
   }, []);
   async function action(path: string, body: unknown) {
     setBusy(true);
