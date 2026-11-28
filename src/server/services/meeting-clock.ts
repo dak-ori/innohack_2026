@@ -6,8 +6,10 @@
 // order, so the order of decisions is in one place: the weather decides before a no-show can be
 // confirmed, and ratings open only after settlement.
 import type { AppContext } from '../context.ts';
+import { settleDueMeetings } from './noshow-settlement.ts';
 import { processLegacyMeetingClock } from './settlement.ts';
 
 export function processMeetingClock(app: AppContext): void {
   processLegacyMeetingClock(app);
+  settleDueMeetings(app);
 }

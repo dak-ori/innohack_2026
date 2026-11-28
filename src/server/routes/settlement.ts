@@ -10,6 +10,7 @@ import {
   makeDemoNoShow,
 } from '../services/settlement.ts';
 import { processMeetingClock } from '../services/meeting-clock.ts';
+import { isCurrentMeeting, noShowSettlementView } from '../services/noshow-settlement.ts';
 import { reputation } from '../services/reputation.ts';
 import { attendanceRow } from '../services/attendance.ts';
 import { integrationStatus } from '../services/integrations.ts';
@@ -35,9 +36,13 @@ export const settlementRoutes = [
     };
   }),
   demoRoute('GET', '/api/demo/integrations', (c) => integrationStatus(c.app)),
+  // A current meeting (stored policy snapshot) answers with NoShowSettlementView; a meeting from before the pivot with SettlementView.
   userRoute('GET', '/api/meetings/:id/settlement', (c) => {
     processMeetingClock(c.app);
-    return settlementView(c.app, c.params.id ?? '', c.session.userId);
+    const id = c.params.id ?? '';
+    return isCurrentMeeting(c.app, id)
+      ? noShowSettlementView(c.app, id, c.session.userId)
+      : settlementView(c.app, id, c.session.userId);
   }),
   userRoute('POST', '/api/meetings/:id/objection', (c) =>
     fileObjection(c.app, c.params.id ?? '', c.session.userId, c.body),
