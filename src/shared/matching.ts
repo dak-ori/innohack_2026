@@ -6,7 +6,9 @@ import type {
   DistrictId,
   FishingTrait,
   MarineCategoryId,
+  SelectableCategoryId,
   SkillLevel,
+  WaitingReason,
   WorkType,
 } from './domain.ts';
 import type { ActivityAssessment, TravelEstimate } from './marine.ts';
@@ -79,3 +81,110 @@ export interface FixedMatchFacts {
 }
 
 export type MatchFacts = ConditionalMatchFacts | FixedMatchFacts;
+
+/**
+ * '초보 적합': the group's 기상 판정 was made under the 초보 limits and passed as a whole — every
+ * limit (파고·풍속·강수), no provider alert and the minimum 활동 가능 점수. Never read it off the
+ * 파고 alone. 시연용 적합도 기준: not an official permission or a safety guarantee.
+ */
+export const isBeginnerFit = (facts: ConditionalMatchFacts): boolean =>
+  facts.assessment.tier === 'beginner' && facts.assessment.verdict === 'eligible';
+
+/**
+ * Why a 조건 탐색형 request still waits, with the counts behind the reason. The engine never
+ * relaxes a condition by itself; the owner decides what to change.
+ */
+export interface WaitingDiagnosis {
+  /** Null while a group can be formed right now (the matching run has not happened yet). */
+  reason: WaitingReason | null;
+  /** The request's minimum group size. */
+  needed: number;
+  /** Waiting requests of the same 종목 whose 인원 조건 can share a group with this one, itself included. */
+  compatible: number;
+  /**
+   * How many (시작 시각, 포인트) candidates inside the 희망 기간 keep a whole group through each
+   * successive check; the reason is the first check left with none.
+   */
+  candidates: {
+    /** Everyone is free for the activity itself (희망 기간·시간대·근무·기존 일정). */
+    free: number;
+    /** …and has a travel estimate to the point. */
+    travelKnown: number;
+    /** …within their 최대 편도 이동시간. */
+    inRange: number;
+    /** …and the round trip stays clear of work and existing plans. */
+    tripFree: number;
+    /** …and the point has a valid 해양·기상 판정 for that time. */
+    assessed: number;
+    /** …and the 판정 passes for the group's lowest 숙련도 tier. */
+    eligible: number;
+  };
+}
+
+// ---------- Group proposals ----------
+
+/**
+ * A group proposal waits for every member's answer (`pending`), became a meeting (`confirmed`), or
+ * was released: a member declined (`declined`), the answer time ran out (`expired`), or it stopped
+ * being valid — the weather or a member's eligibility changed (`invalidated`). A released proposal
+ * returns its members' requests to the queue at their original place.
+ */
+export const PROPOSAL_STATUSES = [
+  { id: 'pending', label: '응답 대기' },
+  { id: 'confirmed', label: '확정' },
+  { id: 'declined', label: '거절로 취소' },
+  { id: 'expired', label: '응답 기한 만료' },
+  { id: 'invalidated', label: '조건 변경으로 무효' },
+] as const;
+
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number]['id'];
+
+export const PROPOSAL_ANSWERS = [
+  { id: 'pending', label: '응답 전' },
+  { id: 'accepted', label: '동의' },
+  { id: 'declined', label: '거절' },
+] as const;
+
+export type ProposalAnswer = (typeof PROPOSAL_ANSWERS)[number]['id'];
+
+export const proposalStatusLabel = (id: ProposalStatus): string =>
+  PROPOSAL_STATUSES.find((s) => s.id === id)?.label ?? id;
+export const proposalAnswerLabel = (id: ProposalAnswer): string =>
+  PROPOSAL_ANSWERS.find((a) => a.id === id)?.label ?? id;
+
+/** A proposal member as the other members see them: no schedule, no contact details. */
+export interface ProposalMemberView {
+  nickname: string;
+  /** Declared 숙련도 for the category. */
+  skill: SkillLevel;
+  /** One-way travel time to the place, or null when it does not apply. */
+  travelMinutes: number | null;
+  answer: ProposalAnswer;
+  isMe: boolean;
+}
+
+/** A group proposal as one of its members sees it. */
+export interface ProposalView {
+  id: number;
+  kind: 'conditional' | 'fixed';
+  category: SelectableCategoryId;
+  status: ProposalStatus;
+  place: { id: string; name: string; district: DistrictId; meetingPoint: string | null };
+  startsAt: string;
+  endsAt: string;
+  /** 일정 고정형 (야구) only. */
+  gameId: string | null;
+  zone: BaseballZone | null;
+  /** In registration order. */
+  members: ProposalMemberView[];
+  /** The computed facts behind the proposal. */
+  facts: MatchFacts;
+  /** The viewer's own request in this proposal and their answer. */
+  requestId: number;
+  myAnswer: ProposalAnswer;
+  createdAt: string;
+  /** Unanswered at this time, the proposal lapses. */
+  expiresAt: string;
+  /** The meeting a confirmed proposal became. */
+  meetingId: string | null;
+}
