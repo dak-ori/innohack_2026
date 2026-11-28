@@ -6,9 +6,10 @@ import { demoRoutes } from './demo.ts';
 import { healthRoutes } from './health.ts';
 import { matchRoutes } from './match.ts';
 import { notificationRoutes } from './notifications.ts';
+import { operatorRoutes } from './operator.ts';
 import { profileRoutes } from './profile.ts';
 import { walletRoutes } from './wallet.ts';
 import { attendanceRoutes } from './attendance.ts';
 import { settlementRoutes } from './settlement.ts';
 
-export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...settlementRoutes, ...demoRoutes];
+export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...settlementRoutes, ...demoRoutes, ...operatorRoutes];

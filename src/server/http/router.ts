@@ -5,6 +5,7 @@ import type { ApiErrorBody } from '../../shared/api.ts';
 import type { AppContext } from '../context.ts';
 import { findSession, type Session } from '../services/auth.ts';
 import { readCookie, SESSION_COOKIE } from './cookies.ts';
+import { demoModeOff } from './demo-mode.ts';
 import { forbidden, HttpError, unauthenticated } from './errors.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -30,7 +31,7 @@ export interface Route {
   method: Method;
   pattern: RegExp;
   keys: string[];
-  access: 'public' | 'user' | 'demo';
+  access: 'public' | 'user' | 'demo' | 'operator';
   handler: Handler<RequestContext>;
 }
 
@@ -51,9 +52,16 @@ export const publicRoute = (method: Method, path: string, handler: Handler<Reque
 export const userRoute = (method: Method, path: string, handler: Handler<UserContext>): Route =>
   compile(method, path, 'user', handler as Handler<RequestContext>);
 
-/** Control-panel / operator endpoint: 403 when DEMO_MODE is off. */
+/** Control-panel endpoint: 403 when DEMO_MODE is off. */
 export const demoRoute = (method: Method, path: string, handler: Handler<RequestContext>): Route =>
   compile(method, path, 'demo', handler);
+
+/**
+ * 운영자 endpoint: 403 `demo_mode_off` when DEMO_MODE is off, 401 without a session and 403
+ * `operator_only` unless that session was switched to 운영자 mode. The session's user is the 처리자.
+ */
+export const operatorRoute = (method: Method, path: string, handler: Handler<UserContext>): Route =>
+  compile(method, path, 'operator', handler as Handler<RequestContext>);
 
 /** A user may only act on their own resources. */
 export function ensureSelf(c: UserContext, userId: string): void {
@@ -116,12 +124,13 @@ export function createApiHandler(app: AppContext, routes: readonly Route[]) {
       if (!found || !found.match) throw new HttpError(405, 'method_not_allowed', '허용되지 않는 요청 방식입니다.');
       const { route, match } = found;
 
-      if (route.access === 'demo' && !app.demoMode) {
-        throw new HttpError(403, 'demo_mode_off', '데모 모드가 꺼져 있어 사용할 수 없습니다.');
-      }
+      if ((route.access === 'demo' || route.access === 'operator') && !app.demoMode) throw demoModeOff();
       const sessionId = readCookie(req, SESSION_COOKIE);
       const session = sessionId ? findSession(app, sessionId) : null;
-      if (route.access === 'user' && !session) throw unauthenticated();
+      if ((route.access === 'user' || route.access === 'operator') && !session) throw unauthenticated();
+      if (route.access === 'operator' && !session?.operator) {
+        throw new HttpError(403, 'operator_only', '운영자 세션에서만 사용할 수 있습니다.');
+      }
 
       const params: Record<string, string> = {};
       route.keys.forEach((key, i) => {
