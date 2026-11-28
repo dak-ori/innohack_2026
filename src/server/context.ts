@@ -3,6 +3,7 @@
 import { createClock, type Clock } from './clock.ts';
 import { openDatabase, type Db } from './db.ts';
 import { JobQueue } from './jobs.ts';
+import { CURRENT_POLICY, type Policy } from './policy.ts';
 import { RealtimeHub } from './realtime.ts';
 import { preparedSentences, type BotWriter } from './services/bot-sentences.ts';
 import { ensureSeeded } from './services/demo.ts';
@@ -14,6 +15,11 @@ export interface AppContext {
   db: Db;
   clock: Clock;
   demoMode: boolean;
+  /**
+   * The policy applied to meetings confirmed from now on. Services read it here, never from the
+   * module, so a test can prove that a later change leaves confirmed meetings as agreed.
+   */
+  policy: Policy;
   /** In-process background jobs (the matching run, the chat bot). */
   jobs: JobQueue;
   /** Open WebSockets and their room subscriptions, for live delivery. */
@@ -40,6 +46,7 @@ export function createAppContext(options: ContextOptions): AppContext {
     db,
     clock: createClock(db, options.realNow),
     demoMode: options.demoMode,
+    policy: CURRENT_POLICY,
     jobs: new JobQueue(),
     realtime: new RealtimeHub(),
     botWriter: preparedSentences,

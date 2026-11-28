@@ -2,6 +2,15 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { sql as attendanceSql } from './schema/v4-attendance.ts';
+import { sql as baseballSql } from './schema/v4-baseball.ts';
+import { sql as foundationSql } from './schema/v4-foundation.ts';
+import { sql as intakeSql } from './schema/v4-intake.ts';
+import { sql as marineDataSql } from './schema/v4-marine-data.ts';
+import { sql as matchingSql } from './schema/v4-matching.ts';
+import { rebuildCategoryTables } from './schema/v4-rebuild.ts';
+import { sql as settlementSql } from './schema/v4-settlement.ts';
+import { sql as weatherWatchSql } from './schema/v4-weather-watch.ts';
 
 export type Db = DatabaseSync;
 
@@ -9,10 +18,18 @@ export type Db = DatabaseSync;
 export const DEFAULT_DB_PATH = 'data/app.db';
 
 /**
+ * A migration that rebuilds tables: it runs with foreign keys off (SQLite cannot replace a
+ * referenced table otherwise) and PRAGMA foreign_key_check must come back clean before it commits.
+ */
+interface RebuildMigration {
+  rebuild: (db: Db) => void;
+}
+
+/**
  * Ordered schema migrations. PRAGMA user_version records how many have been applied.
  * Later tasks append new entries; never edit or reorder an existing one.
  */
-const MIGRATIONS: readonly string[] = [
+const MIGRATIONS: readonly (string | RebuildMigration)[] = [
   `
   CREATE TABLE app_state (
     key TEXT PRIMARY KEY,
@@ -301,12 +318,26 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE meeting_members ADD COLUMN effective_skill REAL;
   UPDATE meeting_members SET effective_skill=skill;
   `,
+  // ---- marine-weather pivot (v4). Everything above is the schema of earlier records. ----
+  { rebuild: rebuildCategoryTables },
+  foundationSql,
+  marineDataSql,
+  matchingSql,
+  intakeSql,
+  weatherWatchSql,
+  baseballSql,
+  attendanceSql,
+  settlementSql,
 ];
+
+/** Number of migrations a database from before the marine-weather pivot has applied. */
+export const LEGACY_SCHEMA_VERSION = 9;
 
 /** Tables whose rows survive a demo reset (everything else is cleared and re-seeded). */
 export const PRESERVED_ON_RESET: ReadonlySet<string> = new Set(['sessions']);
 
-export function openDatabase(path: string = DEFAULT_DB_PATH): Db {
+/** `migrateTo` stops at an earlier schema version (tests build a pre-pivot database with it). */
+export function openDatabase(path: string = DEFAULT_DB_PATH, options: { migrateTo?: number } = {}): Db {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON');
@@ -314,17 +345,40 @@ export function openDatabase(path: string = DEFAULT_DB_PATH): Db {
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA busy_timeout = 5000');
   }
-  migrate(db);
+  migrate(db, options.migrateTo);
   return db;
 }
 
-function migrate(db: Db): void {
+/**
+ * Applies the migrations the database has not seen yet, each in its own transaction: a migration
+ * that fails changes nothing and leaves the database at its previous version.
+ */
+export function migrate(db: Db, target: number = MIGRATIONS.length): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  for (let version = row.user_version; version < MIGRATIONS.length; version += 1) {
-    transaction(db, () => {
-      db.exec(MIGRATIONS[version] as string);
-      db.exec(`PRAGMA user_version = ${version + 1}`);
-    });
+  for (let version = row.user_version; version < target; version += 1) {
+    const migration = MIGRATIONS[version];
+    if (migration === undefined) throw new Error(`no migration ${version + 1}`);
+    if (typeof migration === 'string') {
+      transaction(db, () => {
+        db.exec(migration);
+        db.exec(`PRAGMA user_version = ${version + 1}`);
+      });
+      continue;
+    }
+    // PRAGMA foreign_keys is a no-op inside a transaction, so it is switched around it.
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      transaction(db, () => {
+        migration.rebuild(db);
+        const violations = db.prepare('PRAGMA foreign_key_check').all();
+        if (violations.length > 0) {
+          throw new Error(`migration ${version + 1} left ${violations.length} foreign key violation(s)`);
+        }
+        db.exec(`PRAGMA user_version = ${version + 1}`);
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
   }
 }
 

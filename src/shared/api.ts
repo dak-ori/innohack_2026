@@ -5,26 +5,62 @@ import type {
   Gender,
   GenderMix,
   LedgerEntryType,
-  LoginProvider,
   MatchFormat,
   MeetingStatus,
   RefundStatus,
   RegionId,
   RequestStatus,
+  SelectableCategoryId,
   SkillLevel,
+  TokenGrantKind,
   WaitingReason,
+  WorkType,
 } from './domain.ts';
 
+/** 종목별 숙련도. Stored interests may still carry a category from before the pivot (read-only). */
 export interface Interest {
   category: CategoryId;
   skill: SkillLevel;
 }
 
-export interface UserProfile {
+/**
+ * 주간 근무: the same hours on each listed weekday (0 = 일요일 … 6 = 토요일), Asia/Seoul "HH:MM".
+ * `end` at or before `start` means the work ends on the next day.
+ */
+export interface DayWork {
+  weekdays: number[];
+  start: string;
+  end: string;
+}
+
+/**
+ * One shift of a 교대 근무표, keyed by the Seoul date it starts on ("YYYY-MM-DD"). `end` at or
+ * before `start` means the shift ends on the next day (자정을 넘는 근무).
+ */
+export interface ShiftEntry {
+  date: string;
+  start: string;
+  end: string;
+  /** Free text such as "야간"; may be empty. */
+  label: string;
+}
+
+/**
+ * 근무 형태와 근무표. `dayWork` applies to 주간, `shifts` to 교대; both empty means no work time was
+ * entered. The schedule is private: only its owner reads it, and matching uses it without ever
+ * showing it to other members.
+ */
+export interface WorkSchedule {
+  workType: WorkType;
+  dayWork: DayWork | null;
+  /** Ordered by date, then start. */
+  shifts: ShiftEntry[];
+}
+
+/** What anyone may see of a user (login picker, operator lists): no birth year, no schedule, no balance. */
+export interface PublicProfile {
   id: string;
   nickname: string;
-  birthYear: number;
-  gender: Gender;
   region: RegionId;
   district: DistrictId;
   featured: boolean;
@@ -32,13 +68,27 @@ export interface UserProfile {
   interests: Interest[];
 }
 
-/** Editable fields of the profile screen (FR-01). */
+/** The owner's own profile (FR-01). */
+export interface UserProfile extends PublicProfile {
+  birthYear: number;
+  gender: Gender;
+  /** 출발지: travel time to a point is counted from here. */
+  departure: DistrictId;
+  work: WorkSchedule;
+}
+
+/** Editable fields of the profile screen (FR-01). The server validates every one. */
 export interface ProfileInput {
   nickname: string;
   birthYear: number;
   gender: Gender;
+  /** 주 활동 권역 and a 구·군 inside it. */
   region: RegionId;
   district: DistrictId;
+  departure: DistrictId;
+  /** 종목별 숙련도 of the selectable categories; replaces the stored selectable ones. */
+  interests: { category: SelectableCategoryId; skill: SkillLevel }[];
+  work: WorkSchedule;
 }
 
 export interface HealthResponse {
@@ -50,7 +100,12 @@ export interface HealthResponse {
 
 export interface SessionResponse {
   user: UserProfile;
-  provider: LoginProvider | null;
+  /** This session was switched to 운영자 mode from the demo control panel. */
+  operator: boolean;
+}
+
+export interface PersonasResponse {
+  personas: PublicProfile[];
 }
 
 export interface ClockState {
@@ -89,6 +144,11 @@ export interface LedgerResult {
 export interface WalletHistoryItem {
   id: number;
   type: LedgerEntryType;
+  /**
+   * Korean label of the entry as the wallet shows it: "가입 지급", "관리자 재지급", "예치", "반환",
+   * "몰수", "보상", "정정", and for records from before the pivot "이전 모의 충전" / "이전 모의 환불".
+   */
+  label: string;
   amount: number;
   /** Change to this user's 사용 가능 / 예치 중 balances. */
   availableDelta: number;
@@ -97,6 +157,7 @@ export interface WalletHistoryItem {
   createdAt: string;
 }
 
+/** A mock refund recorded before the pivot. No new refund can be requested: demo tokens are not money. */
 export interface RefundView {
   id: number;
   userId: string;
@@ -106,34 +167,55 @@ export interface RefundView {
   resolvedAt: string | null;
 }
 
-export interface TopUpPackage {
-  tokens: number;
-  priceKrw: number;
-}
-
+/** The demo-token wallet (FR-02). Demo tokens only: no charge, no price, no cash refund. */
 export interface WalletView {
   available: number;
   escrow: number;
-  /** min(available, top-ups − refunds − forfeits); reward tokens are never refundable. */
-  refundable: number;
-  tokenPriceKrw: number;
-  packages: TopUpPackage[];
+  /** Tokens a new meeting escrows per member, from the policy. */
+  escrowTokens: number;
+  /** Tokens a new account receives once, from the policy. */
+  signupGrant: number;
   /** Newest first. */
   history: WalletHistoryItem[];
-  /** Newest first. */
-  refunds: RefundView[];
+  /** Mock refunds from before the pivot, newest first (read-only). */
+  legacyRefunds: RefundView[];
 }
 
 export interface WalletResponse {
   wallet: WalletView;
 }
 
-export interface TopUpResponse extends WalletResponse {
-  result: LedgerResult;
+/** One demo-token grant. `operatorId` is the 처리자 of a 관리자 재지급; null for a 가입 지급. */
+export interface TokenGrantView {
+  id: number;
+  userId: string;
+  nickname: string;
+  kind: TokenGrantKind;
+  amount: number;
+  reason: string;
+  operatorId: string | null;
+  createdAt: string;
 }
 
-export interface RefundResponse extends WalletResponse {
-  refund: RefundView;
+/** 관리자 재지급 request (operator session, DEMO_MODE on). The same `idempotencyKey` is processed once. */
+export interface TokenGrantInput {
+  userId: string;
+  /** A positive whole number of tokens. */
+  amount: number;
+  reason: string;
+  idempotencyKey: string;
+}
+
+export interface TokenGrantResponse {
+  grant: TokenGrantView;
+  /** The recipient's balances after the grant. */
+  balances: { available: number; escrow: number };
+}
+
+/** Operator view of grants: the form's default amount and the recorded grants, newest first. */
+export interface TokenGrantsResponse {
+  defaultAmount: number;
+  grants: TokenGrantView[];
 }
 
 export interface LedgerVerification {

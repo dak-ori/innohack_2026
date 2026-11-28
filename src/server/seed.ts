@@ -75,6 +75,8 @@ const FEATURED: readonly SeedUser[] = [
 ];
 
 const GENERATED_COUNT = 56;
+// TEMPORARY (removed by the t01 cutover): the pre-pivot seed rotates the five pre-pivot categories.
+const SEED_CATEGORIES: readonly CategoryId[] = ['futsal', 'running', 'surfing', 'boardgame', 'online-study'];
 const ADJECTIVES = ['새벽', '주말', '퇴근길', '바닷가', '느긋한', '열정', '꾸준한', '즐거운'] as const;
 const NAMES = ['민준', '서윤', '지호', '하은', '도현', '수아', '예준'] as const;
 // Rotated so every region and a wide spread of 구·군 appear.
@@ -97,10 +99,10 @@ function generateUsers(): SeedUser[] {
   const int = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
   const users: SeedUser[] = [];
   for (let i = 0; i < GENERATED_COUNT; i += 1) {
-    const primary = pick(CATEGORIES, i).id;
+    const primary = pick(SEED_CATEGORIES, i);
     const interests: Interest[] = [{ category: primary, skill: int(1, 4) as SkillLevel }];
     if (random() < 0.5) {
-      const secondary: CategoryId = pick(CATEGORIES, i + int(1, 4)).id;
+      const secondary: CategoryId = pick(SEED_CATEGORIES, i + int(1, 4));
       interests.push({ category: secondary, skill: int(1, 4) as SkillLevel });
     }
     users.push({
