@@ -3,6 +3,7 @@ import {
   type AiClient, type AiFailure, type AiInput, type AiReplyInput, type AiRequest, type AiResult, type OpeningText, type ReplyText,
 } from './contracts.ts';
 import { createOpenAiClient, safeModel, type AiConfig } from './openai.ts';
+import { createOpenAiParseClient, type ParseClient } from './parse.ts';
 import { aiRequest } from './prompt.ts';
 
 export interface AiStatus {
@@ -10,9 +11,14 @@ export interface AiStatus {
   model: string;
   lastResult: { source: 'generated' | 'prepared'; reason: AiFailure | null; latencyMs: number } | null;
 }
+/** What a parse call returned: the model's unchecked JSON, or why there is none. */
+export type ParseOutcome = { ok: true; value: unknown } | { ok: false; reason: AiFailure };
+
 export interface AiProviderOptions {
   config: AiConfig;
   client?: AiClient;
+  /** The 자연어 조건 파싱 call; tests inject a fake. */
+  parseClient?: ParseClient;
   timeoutMs?: number;
   now?: () => number;
   scheduleTimeout?: (callback: () => void, milliseconds: number) => () => void;
@@ -39,6 +45,7 @@ export function createAiProvider(options: AiProviderOptions) {
   const config = { apiKey: key, model: options.config.model };
   const model = safeModel(config);
   const client = options.client ?? createOpenAiClient(config);
+  const parseClient = options.parseClient ?? createOpenAiParseClient(config);
   const timeoutMs = options.timeoutMs ?? AI_TIMEOUT_MS;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60_000) throw new Error('AI 시간 제한 설정이 올바르지 않습니다.');
   const now = options.now ?? (() => performance.now());
@@ -49,30 +56,37 @@ export function createAiProvider(options: AiProviderOptions) {
   const tails = new Map<string, Promise<void>>();
   let lastResult: AiStatus['lastResult'] = null;
 
+  /** Runs one call under the timeout; the call's signal is aborted when it ends either way. */
+  async function withDeadline<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    let cancel = () => {};
+    try {
+      const deadline = new Promise<never>((_resolve, reject) => {
+        cancel = schedule(() => {
+          controller.abort();
+          reject(new AiServiceError('timeout'));
+        }, timeoutMs);
+      });
+      return await Promise.race([Promise.resolve().then(() => call(controller.signal)), deadline]);
+    } finally {
+      cancel();
+      controller.abort();
+    }
+  }
+
   async function generate<T>(request: AiRequest, fields: readonly string[], prepared: () => Promise<T>): Promise<AiResult<T>> {
     const started = now();
     let reason: AiFailure = 'no_key';
     if (key) {
-      const controller = new AbortController();
-      let cancel = () => {};
       try {
         if (request.input.includes(key)) throw new AiServiceError('error');
-        const deadline = new Promise<never>((_resolve, reject) => {
-          cancel = schedule(() => {
-            controller.abort();
-            reject(new AiServiceError('timeout'));
-          }, timeoutMs);
-        });
-        const answer = await Promise.race([Promise.resolve().then(() => client(request, controller.signal)), deadline]);
+        const answer = await withDeadline((signal) => client(request, signal));
         const text = checkedText<T>(answer, fields, key);
         const result: AiResult<T> = { source: 'generated', label: 'AI 생성', text, reason: null, latencyMs: Math.max(0, Math.round(now() - started)) };
         lastResult = { source: result.source, reason: null, latencyMs: result.latencyMs };
         return result;
       } catch (error) {
         reason = error instanceof AiServiceError ? safeAiFailure(error.code) : 'error';
-      } finally {
-        cancel();
-        controller.abort();
       }
     }
     // The existing prepared writer is injected, not copied into this module.
@@ -100,6 +114,16 @@ export function createAiProvider(options: AiProviderOptions) {
     },
     reply(roomId: string, input: AiReplyInput, prepared: () => Promise<ReplyText>) {
       return enqueue(roomId, aiRequest('reply', input), REPLY_FIELDS, prepared);
+    },
+    /** 자연어 조건 파싱. No fallback text: the caller shows the direct form instead. */
+    async parse(input: string): Promise<ParseOutcome> {
+      if (!key) return { ok: false, reason: 'no_key' };
+      try {
+        if (input.includes(key)) throw new AiServiceError('error');
+        return { ok: true, value: await withDeadline((signal) => parseClient(input, signal)) };
+      } catch (error) {
+        return { ok: false, reason: error instanceof AiServiceError ? safeAiFailure(error.code) : 'error' };
+      }
     },
     status(): AiStatus {
       return { configured: Boolean(key), model, lastResult: lastResult ? { ...lastResult } : null };

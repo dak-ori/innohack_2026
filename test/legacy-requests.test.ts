@@ -95,7 +95,7 @@ test('a stored legacy request is listed with its legacy meeting; nothing diagnos
       [requestIds[0], 'futsal', 'matched'],
     ]);
     const [waiting, matched] = list.requests;
-    assert.ok(waiting && matched);
+    assert.ok(waiting?.kind === 'legacy' && matched?.kind === 'legacy');
     assert.equal(waiting.waiting, null, 'the retired engine’s reason and suggestions are not computed');
     assert.equal(waiting.meeting, null);
     assert.equal(waiting.escrowFailure, null);
@@ -136,11 +136,11 @@ test('an escrow failure recorded before the pivot still names who was short', ()
   withApp((app) => {
     const { failed, requestId } = escrowFailure(app, 's1', 0, ['s2', 's3', 's4']);
     const short = listRequests(app, 's1').requests[0];
-    assert.ok(short);
+    assert.ok(short?.kind === 'legacy');
     assert.deepEqual([short.id, short.status, short.meeting], [requestId, 'needs_charge', null]);
     assert.deepEqual(short.escrowFailure, { meetingId: failed.meetingId, mine: true, missing: 6 });
     const other = listRequests(app, 's4').requests[0];
-    assert.ok(other);
+    assert.ok(other?.kind === 'legacy');
     assert.equal(other.status, 'waiting');
     assert.deepEqual(other.escrowFailure, { meetingId: failed.meetingId, mine: false, missing: null });
     assert.equal(roomExists(app, failed.meetingId), false);
@@ -201,6 +201,7 @@ test('resume: 9 tokens are refused as 데모 토큰 부족, 10 return the reques
     topup(app, { userId: 'r1', amount: 1, idempotencyKey: 'test:regrant:r1' });
     const ledger = ledgerTables(app);
     const resumed = resumeRequest(app, 'r1', requestId);
+    assert.ok(resumed.kind === 'legacy');
     assert.deepEqual([resumed.id, resumed.status, resumed.meeting], [requestId, 'waiting', null]);
     assert.deepEqual(ledgerTables(app), ledger, 'resuming holds nothing');
     assert.deepEqual(getBalances(app, 'r1'), { available: 10, escrow: 0 });
@@ -253,9 +254,9 @@ test('match request routes: 401, 403, malformed ids, the owner’s happy path, a
       ['withdraw id 0', () => owner.post(`${own}/0/withdraw`), 400, 'validation'],
       ['resume id 1.5', () => owner.post(`${own}/1.5/resume`), 400, 'validation'],
       ['resume while short', () => owner.post(`${own}/${requestId}/resume`), 422, 'insufficient_balance'],
+      // The pre-pivot registration body is refused by the current intake (it is not a confirmed registration).
+      ['pre-pivot registration', () => owner.post(own, { format: 'offline', category: 'futsal', consent: true }), 400, 'validation'],
       // Retired with the pre-pivot pipeline.
-      ['condition form options', () => owner.get('/api/match/options'), 404, 'not_found'],
-      ['registration', () => owner.post(own, { format: 'offline', category: 'futsal', consent: true }), 405, 'method_not_allowed'],
       ['apply-suggestion', () => owner.post(`${own}/${before}/apply-suggestion`, { suggestionId: 'age', consent: true }), 404, 'not_found'],
       ['preset list', () => owner.get('/api/demo/presets'), 404, 'not_found'],
       ['preset load', () => owner.post('/api/demo/presets', { id: 'no-show' }), 404, 'not_found'],

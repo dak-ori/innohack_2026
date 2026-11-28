@@ -6,11 +6,13 @@ import type {
   DistrictId,
   FishingTrait,
   MarineCategoryId,
+  RequestStatus,
   SelectableCategoryId,
   SkillLevel,
   WaitingReason,
   WorkType,
 } from './domain.ts';
+import type { BaseballGameView } from './baseball.ts';
 import type { ActivityAssessment, TravelEstimate } from './marine.ts';
 
 /** 조건 탐색형 conditions as stored (`match_requests.conditions`, kind 'conditional'). */
@@ -187,4 +189,124 @@ export interface ProposalView {
   expiresAt: string;
   /** The meeting a confirmed proposal became. */
   meetingId: string | null;
+}
+
+// ---------- Intake: 조건 입력 → 확인 → 대기열 등록 ----------
+
+/** How the conditions were entered: 직접 입력, or 자연어를 AI가 정리한 뒤 사용자가 확인. */
+export type RequestSource = 'form' | 'ai';
+
+/** What the confirmation form sends. 근무 형태 is not sent: it is read from the owner's profile. */
+export type ConditionalConditionsInput = Omit<ConditionalConditions, 'workType'>;
+export type MatchConditionsInput = ConditionalConditionsInput | FixedConditions;
+
+/** Body of `POST /api/users/:id/match-requests`. Nothing is stored unless `confirmed` is true. */
+export interface MatchRegistrationInput {
+  conditions: MatchConditionsInput;
+  source: RequestSource;
+  confirmed: true;
+}
+
+/**
+ * What the AI read out of a sentence, after the server checked every value against its own
+ * vocabulary. A value the sentence does not determine is null — the server never fills one in.
+ */
+export interface MatchDraft {
+  kind: 'conditional' | 'fixed' | null;
+  category: SelectableCategoryId | null;
+  period: { from: string | null; to: string | null };
+  timeBand: { start: string; end: string } | null;
+  skill: SkillLevel | null;
+  sizeMin: number | null;
+  sizeMax: number | null;
+  departure: DistrictId | null;
+  maxTravelMinutes: number | null;
+  fishingTrait: FishingTrait | null;
+  preferredPlaceId: string | null;
+  gameId: string | null;
+  zone: BaseballZone | null;
+}
+
+/**
+ * Fields the user must still enter: the sentence did not determine them and nothing may stand in
+ * for them (a 희망 기간 is never filled in for the user; 숙련도 only from the profile).
+ */
+export type DraftField = 'category' | 'period' | 'skill' | 'gameId' | 'zone';
+
+export type ParseUnavailableReason = 'no_key' | 'timeout' | 'error' | 'invalid_output';
+
+/** Answer of `POST /api/match/parse`. A draft is never a registration: nothing was stored. */
+export type ParseResponse =
+  | { status: 'parsed'; draft: MatchDraft; missing: DraftField[]; source: 'ai' }
+  | { status: 'unavailable'; reason: ParseUnavailableReason; message: string };
+
+/** A 활동 포인트 the form can offer as 희망 포인트. */
+export interface PointOption {
+  id: string;
+  name: string;
+  category: MarineCategoryId;
+  district: DistrictId;
+  trait: FishingTrait | null;
+}
+
+/** Answer of `GET /api/match/options`: what the condition form shows and starts from. */
+export interface MatchOptions {
+  /** Today in Asia/Seoul by the demo clock: the earliest date of a 희망 기간. */
+  today: string;
+  /** Tokens escrowed per member when a proposal is agreed to (nothing is held at registration). */
+  escrowTokens: number;
+  /** The user's available demo tokens. */
+  available: number;
+  /** End of the user's 매칭 제한, or null. While it lasts a registration is refused. */
+  restrictedUntil: string | null;
+  limits: { sizeMin: number; sizeMax: number; travelMin: number; travelMax: number; lastDate: string };
+  defaults: {
+    period: { from: string; to: string };
+    timeBand: { start: string; end: string };
+    size: number;
+    baseballSize: number;
+    maxTravelMinutes: number;
+  };
+  activityMinutes: Record<MarineCategoryId, number>;
+  points: PointOption[];
+  /** The 합성 야구 일정; each game carries its `syntheticLabel`. */
+  games: BaseballGameView[];
+  /** Defaults read from the user's profile. */
+  profile: { departure: DistrictId; workType: WorkType; skills: Partial<Record<SelectableCategoryId, SkillLevel>> };
+}
+
+/** Why a request still waits, as its owner sees it. */
+export interface WaitingView {
+  /** Null while a group can be formed and only the next matching run is missing. */
+  reason: WaitingReason | null;
+  /** The request's minimum group size. */
+  needed: number;
+  /** Waiting requests that could share a group with this one, itself included. */
+  compatible: number;
+}
+
+/** A 조건 탐색형 or 일정 고정형 request as its owner sees it. */
+export interface CurrentRequestView {
+  id: number;
+  kind: 'conditional' | 'fixed';
+  status: RequestStatus;
+  category: SelectableCategoryId;
+  source: RequestSource;
+  conditions: MatchConditions;
+  /** The conditions in words, as confirmed at registration. */
+  summary: string[];
+  createdAt: string;
+  /** For `waiting` requests. */
+  waiting: WaitingView | null;
+  /** The pending proposal of a `proposed` request. */
+  proposalId: number | null;
+  /** The meeting of a `matched` request. */
+  meetingId: string | null;
+}
+
+/** Answer of `POST /api/operator/matching/run`. */
+export interface MatchingRunResponse {
+  /** Proposals this run created. */
+  created: number;
+  proposalIds: number[];
 }
