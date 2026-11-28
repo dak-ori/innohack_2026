@@ -1,24 +1,39 @@
 // Match requests: the queue's rows and their owner's view of them. Every function acts for one
 // user on that user's own requests only.
 //
-// The pre-pivot condition form and its engine are retired. What they stored stays: a legacy request
-// is listed with its legacy meeting, can be withdrawn, and — when it stopped for lack of tokens
-// (`needs_charge`) — is put back in the queue by its owner after a 관리자 재지급. New requests are
-// registered by the intake, not here.
+// A current request (조건 탐색형·일정 고정형) is registered here once its owner confirmed the
+// conditions; nothing is held at registration — the escrow is taken when a proposal is agreed to.
+// What the pre-pivot condition form stored stays: a legacy request is listed with its legacy
+// meeting, can be withdrawn, and — when it stopped for lack of tokens (`needs_charge`) — is put back
+// in the queue by its owner after a 관리자 재지급.
 import type {
   ConsentSnapshot,
-  MatchConditions,
+  LegacyRequestConditions,
+  LegacyRequestView,
   MatchRequestsResponse,
   MatchRequestView,
   MeetingMemberView,
   MeetingView,
 } from '../../shared/api.ts';
-import type { CategoryId, DistrictId, MeetingStatus, RequestStatus } from '../../shared/domain.ts';
+import {
+  categoryLabel,
+  type CategoryId,
+  type DistrictId,
+  type MeetingStatus,
+  type RequestStatus,
+  type SelectableCategoryId,
+} from '../../shared/domain.ts';
 import { ageBand } from '../../shared/match-text.ts';
+import type { CurrentRequestView, MatchConditions, RequestSource } from '../../shared/matching.ts';
+import { formatSeoulDateTime } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
-import { transaction } from '../db.ts';
-import { forbidden, HttpError, notFound } from '../http/errors.ts';
+import { afterCommit, transaction } from '../db.ts';
+import { forbidden, HttpError, notFound, validationError } from '../http/errors.ts';
+import type { EngineInput } from './conditional-engine.ts';
+import { matchingRestriction } from './eligibility.ts';
 import { getBalances } from './ledger.ts';
+import { conditionSummary, validateConditions } from './match-conditions.ts';
+import { engineInput, fixedWaiting, MATCHING_JOB, scheduleMatching, waitingDiagnosis } from './matching.ts';
 import { findVenue } from './places.ts';
 import { reputation } from './reputation.ts';
 import { ageOf, getUser } from './users.ts';
@@ -49,25 +64,68 @@ interface StoredRequest {
   consent: string;
   meeting_id: string | null;
   created_at: string;
+  kind: 'legacy' | 'conditional' | 'fixed';
+  source: RequestSource;
 }
 
-const REQUEST_COLUMNS = 'id, user_id, category, status, conditions, consent, meeting_id, created_at';
+const REQUEST_COLUMNS = 'id, user_id, category, status, conditions, consent, meeting_id, created_at, kind, source';
 
-/** Inserts a waiting request; the new id is its place in the registration order. Does not start a run. */
-export function insertRequest(
-  app: AppContext,
-  userId: string,
-  conditions: MatchConditions,
-  consent: ConsentSnapshot,
-): number {
-  const now = app.clock.now().toISOString();
-  const row = app.db
-    .prepare(
-      `INSERT INTO match_requests (user_id, category, status, conditions, consent, created_at, updated_at)
-       VALUES (?, ?, 'waiting', ?, ?, ?, ?) RETURNING id`,
-    )
-    .get(userId, conditions.category, JSON.stringify(conditions), JSON.stringify(consent), now, now) as { id: number };
-  return row.id;
+/** A request in one of these states still stands for its owner in the category. */
+const OPEN_STATUSES: readonly RequestStatus[] = ['waiting', 'proposed', 'needs_charge', 'on_hold'];
+
+/**
+ * Registers a request from `{ conditions, source: 'form' | 'ai', confirmed: true }` and queues one
+ * matching run; the caller does not wait for it. Without `confirmed: true` nothing is stored.
+ * Refused: a user under a 매칭 제한 (403), invalid conditions (400 with fields) and a second open
+ * request of the same 종목 (409). No token is held and no balance is required here.
+ */
+export function registerRequest(app: AppContext, userId: string, input: unknown): CurrentRequestView {
+  const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
+  if (raw.confirmed !== true) throw validationError({ confirmed: '조건을 확인한 뒤에 등록할 수 있습니다.' });
+  const source = raw.source;
+  if (source !== 'form' && source !== 'ai') throw validationError({ source: '입력 방식이 올바르지 않습니다.' });
+  getUser(app, userId);
+  const restriction = matchingRestriction(app, userId);
+  if (restriction) {
+    throw new HttpError(
+      403,
+      'matching_restricted',
+      `노쇼로 인한 매칭 제한 중입니다. ${formatSeoulDateTime(restriction.until)}까지 새 요청을 등록할 수 없습니다.`,
+    );
+  }
+  const conditions = validateConditions(app, userId, raw.conditions);
+  return transaction(app.db, () => {
+    const open = app.db
+      .prepare(
+        `SELECT 1 FROM match_requests WHERE user_id = ? AND category = ? AND status IN (${OPEN_STATUSES.map(() => '?').join(', ')})`,
+      )
+      .get(userId, conditions.category, ...OPEN_STATUSES);
+    if (open) {
+      throw new HttpError(
+        409,
+        'duplicate_request',
+        `${categoryLabel(conditions.category)} 요청이 이미 진행 중입니다. 기존 요청을 먼저 확인해 주세요.`,
+      );
+    }
+    const now = app.clock.now().toISOString();
+    const consent: ConsentSnapshot = {
+      consentedAt: now,
+      escrowTokens: app.policy.tokens.escrow,
+      terms: conditionSummary(app, conditions),
+    };
+    const { id } = app.db
+      .prepare(
+        `INSERT INTO match_requests (user_id, category, status, conditions, consent, created_at, updated_at, kind, source)
+         VALUES (?, ?, 'waiting', ?, ?, ?, ?, ?, ?) RETURNING id`,
+      )
+      .get(userId, conditions.category, JSON.stringify(conditions), JSON.stringify(consent), now, now, conditions.kind, source) as {
+      id: number;
+    };
+    afterCommit(app.db, () => scheduleMatching(app));
+    const view = getRequestView(app, userId, id);
+    if (view.kind === 'legacy') throw new Error(`match request ${id} was stored as a legacy record`);
+    return view;
+  });
 }
 
 function ownRequest(app: AppContext, userId: string, requestId: number): StoredRequest {
@@ -199,7 +257,7 @@ function meetingView(app: AppContext, meetingId: string, viewerId: string): Meet
   };
 }
 
-function escrowFailure(app: AppContext, row: StoredRequest): MatchRequestView['escrowFailure'] {
+function escrowFailure(app: AppContext, row: StoredRequest): LegacyRequestView['escrowFailure'] {
   if (row.status !== 'waiting' && row.status !== 'needs_charge') return null;
   const failed = app.db
     .prepare(
@@ -214,23 +272,59 @@ function escrowFailure(app: AppContext, row: StoredRequest): MatchRequestView['e
   return { meetingId: failed.id, mine: mine !== undefined, missing: mine?.missing ?? null };
 }
 
-function toView(app: AppContext, row: StoredRequest): MatchRequestView {
+/** A record from before the pivot: read-only, with its legacy meeting. Nothing diagnoses it. */
+function legacyView(app: AppContext, row: StoredRequest): LegacyRequestView {
   return {
     id: row.id,
+    kind: 'legacy',
     status: row.status,
     category: row.category,
-    conditions: JSON.parse(row.conditions) as MatchConditions,
+    conditions: JSON.parse(row.conditions) as LegacyRequestConditions,
     consent: JSON.parse(row.consent) as ConsentSnapshot,
     createdAt: row.created_at,
-    // The waiting reason and its suggestions were the retired engine's diagnosis; nothing computes them.
     waiting: null,
     meeting: row.status === 'matched' && row.meeting_id ? meetingView(app, row.meeting_id, row.user_id) : null,
     escrowFailure: escrowFailure(app, row),
   };
 }
 
+function pendingProposal(app: AppContext, requestId: number): number | null {
+  const row = app.db
+    .prepare(
+      `SELECT p.id FROM match_proposal_members pm JOIN match_proposals p ON p.id = pm.proposal_id
+       WHERE pm.request_id = ? AND p.status = 'pending' ORDER BY p.id DESC LIMIT 1`,
+    )
+    .get(requestId) as { id: number } | undefined;
+  return row?.id ?? null;
+}
+
+/** `engine` builds the 조건 탐색형 engine input once for all the requests of one answer. */
+function toView(app: AppContext, row: StoredRequest, engine: () => EngineInput): MatchRequestView {
+  if (row.kind === 'legacy') return legacyView(app, row);
+  const consent = JSON.parse(row.consent) as Partial<ConsentSnapshot>;
+  return {
+    id: row.id,
+    kind: row.kind,
+    status: row.status,
+    category: row.category as SelectableCategoryId,
+    source: row.source,
+    conditions: JSON.parse(row.conditions) as MatchConditions,
+    summary: consent.terms ?? [],
+    createdAt: row.created_at,
+    waiting:
+      row.status !== 'waiting' ? null : row.kind === 'fixed' ? fixedWaiting(app, row.id) : waitingDiagnosis(engine(), row.id),
+    proposalId: row.status === 'proposed' ? pendingProposal(app, row.id) : null,
+    meetingId: row.status === 'matched' ? row.meeting_id : null,
+  };
+}
+
+function lazyEngine(app: AppContext): () => EngineInput {
+  let input: EngineInput | undefined;
+  return () => (input ??= engineInput(app));
+}
+
 export function getRequestView(app: AppContext, userId: string, requestId: number): MatchRequestView {
-  return toView(app, ownRequest(app, userId, requestId));
+  return toView(app, ownRequest(app, userId, requestId), lazyEngine(app));
 }
 
 /** The user's own requests, newest first. */
@@ -239,6 +333,6 @@ export function listRequests(app: AppContext, userId: string): MatchRequestsResp
   const rows = app.db
     .prepare(`SELECT ${REQUEST_COLUMNS} FROM match_requests WHERE user_id = ? ORDER BY id DESC`)
     .all(userId) as unknown as StoredRequest[];
-  // No matching run exists between the retired engine and the conditional engine, so none is pending.
-  return { requests: rows.map((row) => toView(app, row)), matchingPending: false };
+  const engine = lazyEngine(app);
+  return { requests: rows.map((row) => toView(app, row, engine)), matchingPending: app.jobs.isPending(MATCHING_JOB) };
 }

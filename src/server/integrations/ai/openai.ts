@@ -58,6 +58,31 @@ function body(request: AiRequest, model: string): string {
   });
 }
 
+/**
+ * One Responses API call to the fixed HTTPS destination; redirects refused; no retries beyond the
+ * caller's budget. Returns the parsed JSON of the single assistant message.
+ */
+export async function postResponses(key: string, body: string, signal: AbortSignal, fetcher: AiFetch): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetcher(OPENAI_RESPONSES_URL, {
+      method: 'POST', redirect: 'error', signal,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body,
+    });
+  } catch { throw new AiServiceError(signal.aborted ? 'timeout' : 'network'); }
+  if (!response.ok) {
+    // Cancel, don't read or retain the provider's error body (it can echo request credentials).
+    try { await response.body?.cancel(); } catch { /* Cleanup only; the safe HTTP failure remains. */ }
+    throw new AiServiceError(response.status === 401 || response.status === 403 ? 'authentication' : response.status === 429 ? 'rate_limit' : 'http');
+  }
+  try { return responseText(await response.json()); }
+  catch (error) {
+    if (error instanceof AiServiceError) throw error;
+    throw new AiServiceError(signal.aborted ? 'timeout' : 'invalid_response');
+  }
+}
+
 /** Fixed HTTPS destination; redirects refused; no retries beyond the caller's 8-second budget. */
 export function createOpenAiClient(config: AiConfig, fetcher: AiFetch = fetch): AiClient {
   const key = config.apiKey?.trim();
@@ -65,23 +90,6 @@ export function createOpenAiClient(config: AiConfig, fetcher: AiFetch = fetch): 
   return async (request, signal) => {
     if (!key) throw new AiServiceError('no_key');
     if (request.input.includes(key)) throw new AiServiceError('error');
-    let response: Response;
-    try {
-      response = await fetcher(OPENAI_RESPONSES_URL, {
-        method: 'POST', redirect: 'error', signal,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: body(request, model),
-      });
-    } catch { throw new AiServiceError(signal.aborted ? 'timeout' : 'network'); }
-    if (!response.ok) {
-      // Cancel, don't read or retain the provider's error body (it can echo request credentials).
-      try { await response.body?.cancel(); } catch { /* Cleanup only; the safe HTTP failure remains. */ }
-      throw new AiServiceError(response.status === 401 || response.status === 403 ? 'authentication' : response.status === 429 ? 'rate_limit' : 'http');
-    }
-    try { return responseText(await response.json()); }
-    catch (error) {
-      if (error instanceof AiServiceError) throw error;
-      throw new AiServiceError(signal.aborted ? 'timeout' : 'invalid_response');
-    }
+    return postResponses(key, body(request, model), signal, fetcher);
   };
 }

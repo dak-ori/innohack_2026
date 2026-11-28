@@ -2,9 +2,12 @@
 // 샘플 이동시간, 매칭 이유, escrow. A request in a category from before the pivot keeps its label with
 // an "이전 기록" chip. A request short of tokens ("데모 토큰 부족") is resumed by its owner after a
 // 관리자 재지급; waiting and short requests can be withdrawn.
+// A current request (조건 탐색형·일정 고정형) shows its confirmed conditions, how they were entered,
+// why it still waits, and links to its meeting once matched.
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { MatchRequestView, MeetingView } from '../../shared/api.ts';
+import type { LegacyRequestView, MatchRequestView, MeetingView } from '../../shared/api.ts';
+import type { CurrentRequestView } from '../../shared/matching.ts';
 import { categoryLabel, categoryOf, districtLabel, requestStatusLabel, waitingReasonLabel } from '../../shared/domain.ts';
 import { reasonLines } from '../../shared/match-text.ts';
 import { formatSeoulDateTime, formatSeoulRange } from '../../shared/time.ts';
@@ -143,7 +146,82 @@ function WithdrawButton({ request, actions }: { request: MatchRequestView; actio
   );
 }
 
+function ResumePanel({ request, actions, detail }: { request: MatchRequestView; actions: RequestActions; detail: string }) {
+  return (
+    <TokenShortage detail={detail}>
+      <p className="small">재지급을 받은 뒤 다시 대기열에 넣으면 처음 등록한 순서 그대로 이어집니다.</p>
+      <div className="button-row">
+        <Button disabled={actions.busy} onClick={() => actions.resume(request)}>
+          다시 대기열에 넣기
+        </Button>
+        <Link to="/wallet" className="btn btn-secondary">
+          지갑에서 잔액 확인
+        </Link>
+      </div>
+    </TokenShortage>
+  );
+}
+
+function CurrentRequestCard({ request, actions }: { request: CurrentRequestView; actions: RequestActions }) {
+  const waiting = request.waiting;
+  return (
+    <article className="request card">
+      <div className="card-head">
+        <h3 className="card-title row">
+          {categoryLabel(request.category)}
+          <Chip>{request.source === 'ai' ? 'AI 정리 → 직접 확인' : '직접 입력'}</Chip>
+        </h3>
+        <span className={`status-chip status-${request.status}`}>{requestStatusLabel(request.status)}</span>
+      </div>
+      <ul className="muted small request-summary">
+        {request.summary.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+        <li>등록 {formatSeoulDateTime(request.createdAt)}</li>
+      </ul>
+      {request.status === 'waiting' &&
+        (waiting?.reason ? (
+          <p>
+            <strong>{waitingReasonLabel(waiting.reason)}</strong>
+            <span className="muted small">
+              {' '}
+              (함께할 수 있는 대기 {waiting.compatible}명 / 최소 {waiting.needed}명)
+            </span>
+          </p>
+        ) : (
+          <p className="muted">대기열에 등록되어 있습니다. 다음 매칭 계산에서 모임을 찾습니다.</p>
+        ))}
+      {request.status === 'proposed' && <p>모임 제안이 도착했습니다. 아래 제안에서 내용을 확인하고 답해 주세요.</p>}
+      {request.status === 'on_hold' && <p className="muted">매칭 제한이 끝날 때까지 이 요청은 보류됩니다.</p>}
+      {request.status === 'needs_charge' && (
+        <ResumePanel request={request} actions={actions} detail="예치할 토큰이 모자라 이 요청은 대기열에서 빠져 있습니다." />
+      )}
+      {request.status === 'matched' && request.meetingId && (
+        <div className="button-row">
+          <Link className="btn btn-secondary" to={`/meetings/${request.meetingId}`}>
+            모임 · 출석
+          </Link>
+          <Link className="btn btn-secondary" to={`/chat/${request.meetingId}`}>
+            채팅방
+          </Link>
+        </div>
+      )}
+      {(request.status === 'waiting' || request.status === 'needs_charge') && (
+        <WithdrawButton request={request} actions={actions} />
+      )}
+    </article>
+  );
+}
+
 export function RequestCard({ request, actions }: { request: MatchRequestView; actions: RequestActions }) {
+  return request.kind === 'legacy' ? (
+    <LegacyRequestCard request={request} actions={actions} />
+  ) : (
+    <CurrentRequestCard request={request} actions={actions} />
+  );
+}
+
+function LegacyRequestCard({ request, actions }: { request: LegacyRequestView; actions: RequestActions }) {
   const c = request.conditions;
   const failure = request.escrowFailure;
   const legacy = !categoryOf(request.category).selectable;
@@ -164,23 +242,15 @@ export function RequestCard({ request, actions }: { request: MatchRequestView; a
       </p>
 
       {request.status === 'needs_charge' && (
-        <TokenShortage
+        <ResumePanel
+          request={request}
+          actions={actions}
           detail={
             failure?.mine && failure.missing !== null
               ? `예치할 토큰이 ${failure.missing}토큰 모자라 그룹이 확정되지 않았습니다. 다른 멤버의 토큰도 예치되지 않았습니다.`
               : '예치할 토큰이 모자라 이 요청은 대기열에서 빠져 있습니다.'
           }
-        >
-          <p className="small">재지급을 받은 뒤 다시 대기열에 넣으면 처음 등록한 순서 그대로 이어집니다.</p>
-          <div className="button-row">
-            <Button disabled={actions.busy} onClick={() => actions.resume(request)}>
-              다시 대기열에 넣기
-            </Button>
-            <Link to="/wallet" className="btn btn-secondary">
-              지갑에서 잔액 확인
-            </Link>
-          </div>
-        </TokenShortage>
+        />
       )}
       {request.status === 'waiting' && failure && !failure.mine && (
         <Notice tone="info">
@@ -189,14 +259,8 @@ export function RequestCard({ request, actions }: { request: MatchRequestView; a
         </Notice>
       )}
 
-      {request.status === 'waiting' &&
-        (request.waiting?.reason ? (
-          <p>
-            <strong>{waitingReasonLabel(request.waiting.reason)}</strong>
-          </p>
-        ) : (
-          <p className="muted">대기열에 등록되어 있습니다.</p>
-        ))}
+      {/* Nothing diagnoses a legacy request (`waiting` is always null). */}
+      {request.status === 'waiting' && <p className="muted">대기열에 등록되어 있습니다.</p>}
       {legacy && (request.status === 'waiting' || request.status === 'needs_charge') && (
         <p className="muted small">전환 이전 종목의 요청입니다. 이 종목은 새로 신청할 수 없으며, 대기를 취소할 수 있습니다.</p>
       )}

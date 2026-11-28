@@ -1,40 +1,20 @@
-// 매칭: my existing requests with their groups. A request can be withdrawn, and one short of demo
-// tokens can be put back in the queue after a 관리자 재지급. Entering new conditions is not part of
-// this screen yet: it arrives with the intake step (자연어 → 확인 → 대기열 등록), and the screen says so
-// instead of showing a form that cannot register anything.
+// 매칭: 새 모임 조건 입력 (문장 → AI 정리 → 확인 → 대기열 등록, 또는 직접 입력), then my requests
+// with their groups. A request can be withdrawn, and one short of demo tokens can be put back in the
+// queue after a 관리자 재지급.
 import { useCallback, useEffect, useState } from 'react';
 import type { MatchRequestResponse, MatchRequestsResponse, MatchRequestView } from '../../shared/api.ts';
-import { MEETING_KINDS, SELECTABLE_CATEGORIES } from '../../shared/domain.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { TokenShortage } from '../components/TokenShortage.tsx';
 import { Button, Card, Notice, PageHeader } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
 import { RequestCard, type RequestActions } from './MatchRequests.tsx';
+import { MatchIntake } from './match/MatchIntake.tsx';
 import '../styles/match.css';
 
 /** How often the list refreshes while a run is pending or a request waits. */
 const REFRESH_MS = 2500;
 
 type Message = { kind: 'success' | 'error'; text: string } | { kind: 'shortage'; text: string };
-
-const KIND_NOTES: Record<'conditional' | 'fixed', string> = {
-  conditional: '날짜와 장소를 해양·기상 자료에 맞춰 함께 고릅니다.',
-  fixed: '경기가 날짜와 장소를 정하고, 응원 구역과 인원만 맞춥니다.',
-};
-
-/** The categories the upcoming intake will accept, by 모임 유형. */
-const UPCOMING = MEETING_KINDS.flatMap((kind) =>
-  kind.id === 'legacy'
-    ? []
-    : [
-        {
-          id: kind.id,
-          label: kind.label,
-          note: KIND_NOTES[kind.id],
-          categories: SELECTABLE_CATEGORIES.filter((c) => c.kind === kind.id).map((c) => c.label),
-        },
-      ],
-);
 
 export function MatchScreen() {
   const { state } = useSession();
@@ -108,7 +88,7 @@ export function MatchScreen() {
 
   return (
     <div className="screen">
-      <PageHeader title="매칭" description="등록한 매칭 요청과 성사된 모임을 확인합니다." />
+      <PageHeader title="매칭" description="원하는 모임 조건을 등록하고, 내 요청과 성사된 모임을 확인합니다." />
       {message &&
         (message.kind === 'shortage' ? (
           <TokenShortage detail={message.text} />
@@ -124,6 +104,7 @@ export function MatchScreen() {
         </Notice>
       )}
       <div className="grid match-grid">
+        {/* ProposalsSection mounted here by the lead */}
         <section className="stack" aria-labelledby="my-requests">
           <h2 id="my-requests" className="card-title">
             내 매칭 요청 {list?.matchingPending && <span className="muted small">· 매칭 계산 중…</span>}
@@ -138,26 +119,7 @@ export function MatchScreen() {
             list.requests.map((r) => <RequestCard key={r.id} request={r} actions={actions} />)
           )}
         </section>
-        <Card title="새 모임 조건 입력">
-          <Notice>
-            <p>
-              <strong>준비 중</strong> — 원하는 모임을 문장으로 적고, 정리된 조건을 확인한 뒤 대기열에 등록하는 입력은
-              다음 단계에서 제공됩니다. 지금은 이 화면에서 새 요청을 등록할 수 없습니다.
-            </p>
-            <p>이미 등록한 요청은 &lsquo;내 매칭 요청&rsquo; 목록에서 확인하고, 대기를 취소하거나 다시 대기열에 넣을 수 있습니다.</p>
-          </Notice>
-          <p className="muted small">입력이 열리면 신청할 수 있는 종목</p>
-          <dl className="upcoming-kinds">
-            {UPCOMING.map((kind) => (
-              <div key={kind.id}>
-                <dt>
-                  {kind.label} · {kind.categories.join(' · ')}
-                </dt>
-                <dd className="muted small">{kind.note}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
+        <MatchIntake userId={userId} onRegistered={loadList} />
       </div>
     </div>
   );

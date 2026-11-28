@@ -1,4 +1,4 @@
-/* 매칭: my requests and the "입력 준비 중" notice (MatchScreen, MatchRequests).
+/* 매칭: the condition intake and my requests (MatchScreen, match/MatchIntake, MatchRequests).
    The request and group styles themselves are in styles.css. */
 
 .status-proposed {
@@ -11,17 +11,19 @@
   color: var(--color-muted);
 }
 
-.upcoming-kinds {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
+.intake-form {
+  margin-top: 12px;
 }
 
-.upcoming-kinds dt {
-  font-weight: 700;
+.intake-form .row input[type='date'],
+.intake-form .row input[type='time'],
+.intake-form .row input[type='number'] {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
 }
 
-.upcoming-kinds dd {
+.request-summary {
   margin: 0;
+  padding-left: 18px;
 }

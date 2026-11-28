@@ -13,9 +13,9 @@ import type {
   SelectableCategoryId,
   SkillLevel,
   TokenGrantKind,
-  WaitingReason,
   WorkType,
 } from './domain.ts';
+import type { CurrentRequestView } from './matching.ts';
 
 /** 종목별 숙련도. Stored interests may still carry a category from before the pivot (read-only). */
 export interface Interest {
@@ -241,21 +241,15 @@ export interface DemoLedgerResponse {
   pendingRefunds: (RefundView & { nickname: string })[];
 }
 
-// ---------- Matching (FR-03, FR-04, FR-05) ----------
+// ---------- Match requests ----------
+// The intake and view types of current requests (조건 탐색형·일정 고정형) are in ./matching.ts.
 
-/** One availability window as entered: Seoul date "YYYY-MM-DD" and times "HH:MM". */
-export interface WindowInput {
-  date: string;
-  start: string;
-  end: string;
-}
-
-/** The condition form (FR-04). Offline-only fields are null for online requests. */
-export interface MatchConditionsInput {
+/** Conditions of a request stored before the pivot (the old condition form), shown read-only. */
+export interface LegacyRequestConditions {
   format: MatchFormat;
   category: CategoryId;
-  windows: WindowInput[];
-  /** Acceptable age range of the other members. */
+  /** ISO 8601 UTC instants. */
+  windows: { start: string; end: string }[];
   ageMin: number;
   ageMax: number;
   ageRequired: boolean;
@@ -263,55 +257,21 @@ export interface MatchConditionsInput {
   genderRequired: boolean;
   sizeMin: number;
   sizeMax: number;
-  /** Own 숙련도 for the category (1–4). */
   skill: SkillLevel;
   skillRequired: boolean;
+  /** Null for an online request. */
   departure: DistrictId | null;
   maxTravelMinutes: number | null;
   /** Per-person extra cost cap in KRW. */
   maxExtraCostKrw: number | null;
 }
 
-export interface MatchRegistrationInput extends MatchConditionsInput {
-  /** The user ticked the consent box under the summary. */
-  consent: boolean;
-}
-
-/** Stored, validated conditions; windows are ISO 8601 UTC instants. */
-export interface MatchConditions extends Omit<MatchConditionsInput, 'windows'> {
-  windows: { start: string; end: string }[];
-}
-
-/** What the user agreed to when joining the queue (or when confirming a suggested change). */
+/** What the user confirmed when joining the queue. */
 export interface ConsentSnapshot {
   consentedAt: string;
   escrowTokens: number;
-  /** The summary lines exactly as shown above the consent box. */
+  /** The summary lines exactly as confirmed. */
   terms: string[];
-}
-
-export type SuggestionKind = 'time' | 'size' | 'travel' | 'cost' | 'age' | 'gender' | 'skill';
-
-/** A single-condition change that would form a group with the current pool. Applied only after confirmation. */
-export interface MatchSuggestion {
-  id: string;
-  kind: SuggestionKind;
-  /** Korean description of the change. */
-  label: string;
-  /** Size of the group the change would form now. */
-  groupSize: number;
-  /** The conditions after the change, for the confirmation summary. */
-  conditions: MatchConditions;
-}
-
-export interface WaitingInfo {
-  /** Null while a group is possible and the matching job has not run yet. */
-  reason: WaitingReason | null;
-  /** Waiting users compatible with this request, including its owner. */
-  compatible: number;
-  /** The request's minimum group size. */
-  needed: number;
-  suggestions: MatchSuggestion[];
 }
 
 export interface VenueView {
@@ -359,20 +319,25 @@ export interface MeetingView {
   escrow: { amount: number; held: boolean };
 }
 
-export interface MatchRequestView {
+/** A request stored before the pivot (이전 기록): listed read-only with its legacy meeting. */
+export interface LegacyRequestView {
   id: number;
+  kind: 'legacy';
   status: RequestStatus;
   category: CategoryId;
-  conditions: MatchConditions;
+  conditions: LegacyRequestConditions;
   consent: ConsentSnapshot;
   createdAt: string;
-  /** For `waiting` requests. */
-  waiting: WaitingInfo | null;
+  /** Nothing diagnoses a legacy request. */
+  waiting: null;
   /** For `matched` requests. */
   meeting: MeetingView | null;
   /** The latest group attempt that failed because a member's escrow could not be held. */
   escrowFailure: { meetingId: string; mine: boolean; missing: number | null } | null;
 }
+
+/** A current request carries the new conditions; a record from before the pivot keeps the legacy ones. */
+export type MatchRequestView = CurrentRequestView | LegacyRequestView;
 
 export interface MatchRequestsResponse {
   /** Newest first. */
@@ -383,29 +348,6 @@ export interface MatchRequestsResponse {
 
 export interface MatchRequestResponse {
   request: MatchRequestView;
-}
-
-/** Settings and defaults for the condition form. */
-export interface MatchOptions {
-  escrowTokens: number;
-  tokenPriceKrw: number;
-  freeCancellationHours: number;
-  noShowPenaltyPoints: number;
-  meetingMinutes: Record<CategoryId, number>;
-  limits: {
-    sizeMin: number;
-    sizeMax: number;
-    ageMin: number;
-    ageMax: number;
-    travelMax: number;
-    costMax: number;
-    windowsMax: number;
-  };
-  /** Today in Asia/Seoul by the demo clock ("YYYY-MM-DD"): the earliest selectable date. */
-  today: string;
-  /** Form defaults per category for the logged-in user. */
-  defaults: Record<CategoryId, MatchConditionsInput>;
-  available: number;
 }
 
 // ---------- Chat, notifications and the realtime socket (FR-06, FR-07, NFR-02) ----------
