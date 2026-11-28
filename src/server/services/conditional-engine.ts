@@ -10,8 +10,8 @@
 //   estimate with status `ok` within their 최대 편도 이동시간 (a missing or failed estimate is never
 //   zero minutes) · the round trip [start − travel, end + travel) still ahead (nobody has to have
 //   left already), clear of every work interval and of everything the member is already committed
-//   to · the 활동 가능 판정 of the group's lowest 숙련도 tier `eligible` with at least the minimum
-//   활동 가능 점수.
+//   to · not a candidate the member already declined or left unanswered · the 활동 가능 판정 of the
+//   group's lowest 숙련도 tier `eligible` with at least the minimum 활동 가능 점수.
 // 연령·성별·평점·평가로 보정된 숙련도 are not inputs: no field of `EngineInput` carries them.
 //
 // 종합 점수 = Σ weight × term, weights from the policy, every term 0–100:
@@ -176,7 +176,12 @@ type MemberViolation = Extract<
   'past' | 'period' | 'travel_missing' | 'travel_over' | 'declined' | 'work' | 'busy'
 >;
 
-/** A request with everything that does not depend on the candidate worked out once. */
+/**
+ * A request with everything that does not depend on the candidate worked out once. The 근무표 is
+ * expanded with `workIntervals` here, and candidates are tested against those intervals with the
+ * half-open rule of `overlapsWork`: asking the schedule again for each of the thousands of
+ * candidates of a run would re-read the whole 근무표 every time.
+ */
 interface Member {
   request: EngineRequest;
   category: MarineCategoryId;
@@ -450,14 +455,17 @@ function isAssessable(run: Run, place: EnginePlace, category: MarineCategoryId, 
   return known;
 }
 
-/** Milliseconds between `at` and the nearest work on one side, or null with none inside the horizon. */
+/**
+ * Milliseconds between `at` and the nearest work on one side, or null with none inside the
+ * horizon — `slackAround` of shared/schedule.ts on the intervals worked out once per request.
+ */
 function gap(work: readonly Interval[], at: number, side: 'before' | 'after'): number | null {
   let nearest: number | null = null;
   for (const interval of work) {
     const distance = side === 'before' ? at - interval.end : interval.start - at;
     if (distance >= 0 && (nearest === null || distance < nearest)) nearest = distance;
   }
-  return nearest !== null && nearest <= AVAILABILITY_HORIZON_MINUTES * MINUTE ? nearest : null;
+  return nearest !== null && nearest < AVAILABILITY_HORIZON_MINUTES * MINUTE ? nearest : null;
 }
 
 /** The per-member hard filters at one candidate, in a fixed order; the first one broken is returned. */

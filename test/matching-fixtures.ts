@@ -6,15 +6,16 @@ import type { WorkSchedule } from '../src/shared/api.ts';
 import type { DistrictId, MarineCategoryId, RegionId, SkillTier } from '../src/shared/domain.ts';
 import type { ActivityAssessment, ActivityBlock, MarineMetric, TravelEstimate } from '../src/shared/marine.ts';
 import type { ConditionalConditions } from '../src/shared/matching.ts';
-import { overlapsWork, type Interval } from '../src/shared/schedule.ts';
+import { overlapsWork, slackAround, type Interval } from '../src/shared/schedule.ts';
 import { addDays, seoulDateKey, seoulTimeKey } from '../src/shared/time.ts';
 import { CURRENT_POLICY } from '../src/server/policy.ts';
-import type {
-  EngineInput,
-  EnginePlace,
-  EnginePolicy,
-  EngineRequest,
-  GroupPlan,
+import {
+  AVAILABILITY_HORIZON_MINUTES,
+  type EngineInput,
+  type EnginePlace,
+  type EnginePolicy,
+  type EngineRequest,
+  type GroupPlan,
 } from '../src/server/services/conditional-engine.ts';
 
 const MINUTE = 60_000;
@@ -304,8 +305,9 @@ const overlap = (a: Interval, b: Interval): boolean => a.start < b.end && b.star
 
 /**
  * An audit of one formed group written straight from the rules, sharing no code with the engine:
- * it reads the conditions, calls the shared `overlapsWork` and asks the input's own data functions.
- * Returns the broken rules (empty when the group is sound). 시간대 must not cross midnight.
+ * it reads the conditions, calls the shared `overlapsWork` and `slackAround` and asks the input's
+ * own data functions. Returns the broken rules (empty when the group is sound). 시간대 must not
+ * cross midnight.
  */
 export function audit(input: EngineInput, plan: GroupPlan): string[] {
   const problems: string[] = [];
@@ -323,7 +325,7 @@ export function audit(input: EngineInput, plan: GroupPlan): string[] {
   if (new Set(plan.members.map((m) => m.userId)).size !== size) problems.push('same user');
 
   let lowest = Infinity;
-  for (const member of plan.members) {
+  for (const [index, member] of plan.members.entries()) {
     const request = input.requests.find((r) => r.requestId === member.requestId);
     if (!request || request.userId !== member.userId) {
       problems.push('member');
@@ -351,6 +353,12 @@ export function audit(input: EngineInput, plan: GroupPlan): string[] {
     const trip = { start: start - travel.minutes * MINUTE, end: end + travel.minutes * MINUTE };
     if (trip.start <= input.now) problems.push('already left');
     if (overlapsWork(request.work, trip.start, trip.end)) problems.push('work');
+    // The availability summary is the free time the shared schedule reports around the round trip.
+    const slack = slackAround(request.work, trip.start, trip.end, AVAILABILITY_HORIZON_MINUTES * MINUTE);
+    const summary = plan.facts.availability[index];
+    const freeFrom = slack.beforeMinutes === null ? null : iso(trip.start - slack.beforeMinutes * MINUTE);
+    const freeUntil = slack.afterMinutes === null ? null : iso(trip.end + slack.afterMinutes * MINUTE);
+    if (!summary || summary.freeFrom !== freeFrom || summary.freeUntil !== freeUntil) problems.push('availability');
     if (input.busy(member.userId).some((b) => overlap(b, trip))) problems.push('busy');
     if (request.declined.some((d) => d.placeId === plan.placeId && d.startsAt === start)) problems.push('declined');
   }
