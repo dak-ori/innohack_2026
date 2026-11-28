@@ -1,0 +1,128 @@
+/* 야구 직관: RainRiskBadge and SeatGuide. Uses the tokens from styles.css. Mobile-first; every rule
+   wraps instead of forcing a width, so both fit a 360px screen. */
+
+/* ---------- 우천 위험 ---------- */
+
+.rain-risk {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rain-risk-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+/* The level is always written out (낮음·보통·높음); the colour only repeats it. */
+.rain-risk-level {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.rain-risk-low {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.rain-risk-medium {
+  background: var(--color-mock-soft);
+  color: var(--color-mock);
+}
+
+.rain-risk-high {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.rain-risk-percent {
+  font-weight: 600;
+}
+
+/* A long source label wraps here instead of pushing the line past the screen. */
+.rain-risk-source {
+  min-width: 0;
+}
+
+.rain-risk-source .source-label {
+  white-space: normal;
+}
+
+/* ---------- 좌석 규칙 안내 ---------- */
+
+.seat-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: seat-step;
+}
+
+.seat-guide-steps li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  counter-increment: seat-step;
+}
+
+.seat-guide-steps li::before {
+  content: counter(seat-step);
+  grid-row: span 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-weight: 700;
+}
+
+.seat-guide-steps li > * {
+  grid-column: 2;
+}
+
+.seat-guide-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.seat-guide-costs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seat-guide-costs dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
+}
+
+.seat-guide-costs dt {
+  font-weight: 700;
+}
+
+.seat-guide-costs dd {
+  margin: 0 0 8px;
+  color: var(--color-muted);
+}
+
+.seat-guide-costs dd:last-child {
+  margin-bottom: 0;
+}
