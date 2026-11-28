@@ -4,7 +4,7 @@ import type { CategoryId, DistrictId, MeetingStatus } from '../../shared/domain.
 import { districtLabel } from '../../shared/domain.ts';
 import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
-import { forbidden, notFound, validationError } from '../http/errors.ts';
+import { forbidden, HttpError, notFound, validationError } from '../http/errors.ts';
 import { LEGACY_POLICY } from '../policy.ts';
 import { release } from './ledger.ts';
 import { notify } from './notifications.ts';
@@ -65,6 +65,11 @@ export function verifyAttendance(app: AppContext, meeting: MeetingRow, userId: s
     returnEscrow(app,meeting,userId);
   });
 }
+/** The two-factor and online flows below belong to meetings from before the pivot; a current meeting uses qr-attendance.ts. */
+function refuseCurrentMeeting(app: AppContext, meetingId: string): void {
+  const row = app.db.prepare('SELECT policy_version FROM meetings WHERE id = ?').get(meetingId) as { policy_version: number } | undefined;
+  if (row && row.policy_version !== 1) throw new HttpError(409, 'current_meeting', '이 모임은 현장 코드 출석만 사용합니다. 모임 화면에서 현장 코드를 입력해 주세요.');
+}
 function active(app: AppContext, meetingId: string, userId: string): MeetingRow {
   const meeting = meetingRow(app,meetingId);
   const row = attendanceRow(app,meetingId,userId);
@@ -75,6 +80,7 @@ function record(app: AppContext, meetingId: string, userId: string, factor: stri
   app.db.prepare('INSERT INTO attendance_attempts(meeting_id,user_id,factor,result,source,lat,lng,distance,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(meetingId,userId,factor,result,source,location?.lat ?? null,location?.lng ?? null,location?.distance ?? null,app.clock.now().toISOString());
 }
 export function offlineCheckin(app: AppContext, meetingId: string, userId: string, input: unknown): MeetingAttendance {
+  refuseCurrentMeeting(app,meetingId);
   const meeting = active(app,meetingId,userId);
   const venue = venueRow(app,meeting);
   if (!venue) throw validationError({ attendance:'온라인 모임은 모의 세션에 입장해 주세요.' });
@@ -119,6 +125,7 @@ export function updateOnline(app: AppContext, meeting: MeetingRow, userId: strin
   if (row.status === 'pending' && onlineDuration(app,meeting,userId) >= (Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))*LEGACY_POLICY.attendance.onlineFraction) verifyAttendance(app,meeting,userId);
 }
 export function onlinePresence(app: AppContext, meetingId: string, userId: string, input: unknown): MeetingAttendance {
+  refuseCurrentMeeting(app,meetingId);
   const meeting = meetingRow(app,meetingId);
   attendanceRow(app,meetingId,userId);
   if (meeting.category !== 'online-study') throw validationError({ session:'온라인 모임에서만 입장할 수 있습니다.' });

@@ -13,5 +13,6 @@ import { attendanceRoutes } from './attendance.ts';
 import { settlementRoutes } from './settlement.ts';
 import { baseballRoutes } from './baseball.ts';
 import { weatherWatchRoutes } from './weather-watch.ts';
+import { qrAttendanceRoutes } from './qr-attendance.ts';
 
-export const routes: readonly Route[] = [] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...settlementRoutes, ...demoRoutes, ...operatorRoutes, ...baseballRoutes, ...weatherWatchRoutes];
+export const routes: readonly Route[] = [] = [] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...settlementRoutes, ...demoRoutes, ...operatorRoutes, ...baseballRoutes, ...weatherWatchRoutes, ] = [...healthRoutes, ...qrAttendanceRoutes];
