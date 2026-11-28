@@ -11,5 +11,7 @@ import { profileRoutes } from './profile.ts';
 import { walletRoutes } from './wallet.ts';
 import { attendanceRoutes } from './attendance.ts';
 import { settlementRoutes } from './settlement.ts';
+import { proposalRoutes } from './proposals.ts';
+import { meetingRoutes } from './meetings.ts';
 
-export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...settlementRoutes, ...demoRoutes, ...operatorRoutes];
+export const routes: readonly Route[] = [...healthRoutes, ...authRoutes, ...profileRoutes, ...walletRoutes, ...matchRoutes, ...chatRoutes, ...notificationRoutes, ...attendanceRoutes, ...settlementRoutes, ...proposalRoutes, ...meetingRoutes, ...demoRoutes, ...operatorRoutes];

@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ApiErrorBody, MatchRequestResponse, MatchRequestsResponse } from '../src/shared/api.ts';
-import type { ConditionalConditions } from '../src/shared/matching.ts';
 import { nextAction, type NextState } from '../src/shared/next-action.ts';
 import { createIsolatedContext, type AppContext } from '../src/server/context.ts';
 import { snapshotData } from '../src/server/db.ts';
@@ -17,7 +16,6 @@ import { botFacts } from '../src/server/services/chat-bot.ts';
 import { rankVenues, type Venue, type VenueLimits } from '../src/server/services/legacy-venues.ts';
 import { getBalances, topup, verifyLedger } from '../src/server/services/ledger.ts';
 import { getRequestView, listRequests, resumeRequest, withdrawRequest } from '../src/server/services/match-requests.ts';
-import { confirmMeeting } from '../src/server/services/meetings.ts';
 import { userNextAction } from '../src/server/services/next-action.ts';
 import { listNotifications, notify } from '../src/server/services/notifications.ts';
 import { ratingOptions, submitRating } from '../src/server/services/ratings.ts';
@@ -25,6 +23,7 @@ import { effectiveManner } from '../src/server/services/reputation.ts';
 import { processMeetingClock } from '../src/server/services/meeting-clock.ts';
 import { cancelMeeting, cancelParticipation } from '../src/server/services/settlement.ts';
 import { startTestServer } from './helpers.ts';
+import { confirmedMarineMeeting } from './marine-fixtures.ts';
 import { installLegacyPlaces, legacyEscrowFailure, legacyMeeting, legacyRequest, legacyUser } from './retire-fixtures.ts';
 
 const START = '2026-12-01T10:00:00.000Z'; // 12월 1일 (화) 19:00, three days after the fixed demo day
@@ -386,56 +385,26 @@ test('the legacy bot opens and answers only in rooms of meetings from before the
     assert.ok(opening[1]?.body.includes('기록 풋살장 가'));
 
     // A meeting of the new kind, confirmed the only way one can be.
-    app.db
-      .prepare("INSERT INTO venues (id, name, category, district, lat, lng, cost_krw, kind) VALUES ('pt-test-surfing', '시험 서핑 포인트', 'surfing', 'busan-haeundae', 35.1786, 129.1997, 0, 'point')")
-      .run();
-    const conditions: ConditionalConditions = {
-      kind: 'conditional',
-      category: 'surfing',
-      period: { from: '2026-11-29', to: '2026-12-05' },
-      timeBand: null,
-      skill: 2,
-      sizeMin: 2,
-      sizeMax: 2,
-      departure: 'busan-haeundae',
-      maxTravelMinutes: 90,
-      workType: 'day',
-      fishingTrait: null,
-      preferredPlaceId: null,
-    };
-    const now = app.clock.now().toISOString();
-    const members = ['n1', 'n2'].map((userId) => {
-      legacyUser(app, userId, { tokens: 10 });
-      const { id } = app.db
-        .prepare(
-          `INSERT INTO match_requests (user_id, category, status, conditions, consent, created_at, updated_at, kind)
-           VALUES (?, 'surfing', 'waiting', ?, '{}', ?, ?, 'conditional') RETURNING id`,
-        )
-        .get(userId, JSON.stringify(conditions), now, now) as { id: number };
-      return { userId, requestId: id, skill: 2 as const, travelMinutes: 20 };
-    });
-    const confirmed = confirmMeeting(app, {
-      kind: 'conditional',
-      category: 'surfing',
-      startsAt: new Date('2026-12-05T01:00:00.000Z'),
-      endsAt: new Date('2026-12-05T03:00:00.000Z'),
-      placeId: 'pt-test-surfing',
-      members,
-      reasons: { kind: 'conditional' },
-    });
-    assert.ok(confirmed.ok);
-    const newId = confirmed.meetingId;
-    assert.equal(app.jobs.isPending(`chat-bot:${newId}`), false, 'no opening job for a room of the new kind');
+    const {
+      meetingId: newId,
+      userIds: [n1 = ''],
+    } = confirmedMarineMeeting(app, { nicknames: ['n1', 'n2'], startsAt: new Date('2026-12-05T01:00:00.000Z') });
+    assert.equal(app.jobs.isPending(`chat-bot:${newId}`), true, 'the current briefing job is queued for a room of the new kind');
     await app.jobs.idle();
     assert.equal(roomExists(app, newId), true);
-    assert.deepEqual(getRoom(app, 'n1', newId).messages, [], 'no legacy opening in a room of the new kind');
+    const briefing = getRoom(app, n1, newId).messages;
+    assert.deepEqual(
+      briefing.map((m) => [m.kind, m.labels[0]]),
+      [['bot', '준비된 문장']],
+      'one current briefing and no legacy opening in a room of the new kind',
+    );
 
-    postMessage(app, 'n1', newId, { body: '@매니저 집결지 알려주세요' });
+    postMessage(app, n1, newId, { body: '@매니저 집결지 알려주세요' });
     assert.equal(app.jobs.size, 0, 'no reply job for a room of the new kind');
     postMessage(app, 'b2', legacyId, { body: '@매니저 장소 알려주세요' });
     assert.equal(app.jobs.size, 1, 'one reply job for the legacy room');
     await app.jobs.idle();
-    assert.deepEqual(getRoom(app, 'n1', newId).messages.map((m) => m.kind), ['member'], 'and no legacy reply there either');
+    assert.deepEqual(getRoom(app, n1, newId).messages.map((m) => m.kind), ['bot', 'member'], 'and no legacy reply there either');
     const replies = getRoom(app, 'b1', legacyId).messages.slice(3);
     assert.deepEqual(replies.map((m) => [m.seq, m.kind]), [
       [4, 'member'],
