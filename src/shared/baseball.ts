@@ -56,6 +56,23 @@ export interface BaseballGameView {
   rainout: { source: string; at: string } | null;
 }
 
+/** `GET /api/baseball/games`. */
+export interface BaseballGamesResponse {
+  games: BaseballGameView[];
+  /** 예치 보증금 per member under the policy in force (shown by the seat guide). */
+  escrowTokens: number;
+}
+
+/** `POST /api/operator/baseball/games/:gameId/rainout`. */
+export interface RainoutResult {
+  /** false: the 우천취소 was already recorded and this call changed nothing. */
+  declared: boolean;
+  game: BaseballGameView;
+  /** Confirmed meetings this call cancelled with a full return, and pending proposals it released. */
+  cancelledMeetings: number;
+  releasedProposals: number;
+}
+
 /**
  * 야구 좌석 규칙 (FR-10) as an explanation only: 대표 1인이 연석을 예매하고 나머지는 토큰으로 분담한다.
  * The app books nothing, holds no seat and moves no ticket money, and no step is ever recorded as
