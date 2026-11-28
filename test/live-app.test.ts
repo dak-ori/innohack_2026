@@ -4,13 +4,13 @@ import { spawnSync } from 'node:child_process';
 import { createIsolatedContext } from '../src/server/context.ts';
 import { createWeatherBriefingSource } from '../src/server/integrations/weather/briefing.ts';
 import { WeatherError } from '../src/server/integrations/weather/open-meteo.ts';
-import { attendanceFixture } from '../src/scenarios/attendance.ts';
 import { getAttendance } from '../src/server/services/attendance.ts';
 import { runBot } from '../src/server/services/chat-bot.ts';
 import { integrationStatus } from '../src/server/services/integrations.ts';
 import { verifyLedger } from '../src/server/services/ledger.ts';
 import { cancelMeeting } from '../src/server/services/settlement.ts';
 import { checkLive } from '../scripts/check-live.ts';
+import { formLegacyGroup } from './legacy-fixtures.ts';
 
 test('weather integration stores venue briefing, reuses cache and exposes fallback without touching tokens', async () => {
   const app = createIsolatedContext();
@@ -33,7 +33,7 @@ test('weather integration stores venue briefing, reuses cache and exposes fallba
         return { temperatureC: 15.5, precipitationChancePercent: 0, windSpeedMs: 3.77, waveHeightM: 0.64 };
       },
     });
-    const { id, users } = await attendanceFixture(app, 'surfing');
+    const { meetingId: id, users } = await formLegacyGroup(app, 'surfing');
     assert.equal(getAttendance(app, id, users[0]!.id).weather?.source, 'live');
     await runBot(app, id);
     assert.equal(calls, 1);
@@ -116,7 +116,7 @@ test('late weather for a replaced venue cannot overwrite the new venue briefing'
         return { temperatureC: call === 1 ? 5 : 20, precipitationChancePercent: 0, windSpeedMs: 2 };
       },
     });
-    const { id, users } = await attendanceFixture(app, 'futsal', ['A', 'B', 'C', 'D'], false);
+    const { meetingId: id, users } = await formLegacyGroup(app, 'futsal', ['A', 'B', 'C', 'D'], { settle: false });
     for (let n = 0; calls === 0; n++) {
       assert.ok(n < 100);
       await new Promise((r) => setImmediate(r));

@@ -20,7 +20,7 @@ for(const kind of ['no_key','success','timeout','error'] as const)test(`app AI $
   assert.equal(app.db.prepare('SELECT source FROM meeting_summaries WHERE meeting_id=?').get(id)!.source,kind==='success'?'generated':'prepared');assert.ok(!JSON.stringify({room,status:integrationStatus(app)}).includes(fakeKey));
  }finally{app.db.close();}
 });
-test('gated AI does not block room messages, other matching, or leak key over API/WebSocket; mentions serialize',async()=>{
+test('gated AI does not block room messages, another room or the serial job queue, or leak key over API/WebSocket; mentions serialize',async()=>{
  const server=await startTestServer();let release!:()=>void;const gate=new Promise<void>(r=>{release=r;});let running=0,max=0;let calls=0;
  server.app.ai=createAiProvider({config,client:async request=>{running++;max=Math.max(max,running);calls++;if(calls===1)await gate;await new Promise(r=>setImmediate(r));running--;return request.kind==='opening'?generated:{reply:'일정은 모임 화면에서 확인해 주세요.'};}});
  let socket:TestSocket|undefined;
@@ -30,6 +30,10 @@ test('gated AI does not block room messages, other matching, or leak key over AP
   postMessage(server.app,group.users[0]!.id,group.meetingId,{body:'@매니저 일정 알려줘'});postMessage(server.app,group.users[1]!.id,group.meetingId,{body:'@매니저 장소도 알려줘'});
   assert.equal(getRoom(server.app,group.users[0]!.id,group.meetingId).messages.length,2);
   const other=await formGroup(server.app,'running',['E','F','G','H'],{settle:false});assert.ok(other.meetingId);
+  // The gated call runs in the background: a job queued behind the two rooms' bot jobs still runs.
+  let ran=false;server.app.jobs.enqueue('queue-probe',()=>{ran=true;});
+  for(let n=0;!ran;n++){assert.ok(n<1000,'the serial job queue is blocked by the gated AI call');await new Promise(r=>setImmediate(r));}
+  assert.equal(getRoom(server.app,group.users[0]!.id,group.meetingId).messages.length,2,'the first room is still waiting for its gated opening');
   release();await server.app.jobs.idle();
   const replies=server.app.db.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE room_id=? AND bot_key LIKE 'mention:%'").get(group.meetingId)!.n;assert.equal(replies,2);
   const payloads=await Promise.all([client.get(`/api/chat/rooms/${group.meetingId}`),client.get(`/api/meetings/${group.meetingId}/summary`),client.get('/api/demo/integrations')]);assert.ok(!JSON.stringify(payloads).includes(fakeKey));assert.ok(!JSON.stringify(socket.frames).includes(fakeKey));
