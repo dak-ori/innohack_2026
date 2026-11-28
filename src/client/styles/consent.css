@@ -1,0 +1,27 @@
+/* ProposalsSection and MarineMeetingScreen. Uses the tokens and utility classes from styles.css. */
+
+.proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.proposal .member-list {
+  padding: 0;
+  list-style: none;
+}
+
+.term-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.proposal-actions .btn {
+  flex: 1 1 140px;
+}

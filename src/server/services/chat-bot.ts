@@ -1,16 +1,29 @@
-// The AI manager bot of meetings from before the pivot (FR-07, NFR-04): the room-opening job and
-// the replies to `@매니저`. Opening a room only queues the job; it never waits for it. The job
+// The AI manager bot (FR-06, NFR-04). Opening a room only queues the job; it never waits for it.
+//
+// Meetings from before the pivot: the room-opening job and the replies to `@매니저`. The job
 // computes the facts (meeting, 샘플 시설, 샘플 이동시간, 샘플 기상정보), hands them to `app.botWriter` —
 // the single text boundary — and posts the three messages in order.
+//
+// Current meetings: one briefing of prepared sentences built from the stored match facts
+// (`postBriefing`), posted once. No text is generated and no mention is answered there.
 import type { MatchReasons } from '../../shared/api.ts';
 import { reasonLines } from '../../shared/match-text.ts';
 import { AI_FAILURE_LABELS } from '../integrations/ai/contracts.ts';
-import { categoryOf, type CategoryId, type DistrictId, type MeetingKind } from '../../shared/domain.ts';
+import { categoryOf, isSelectableCategory, type CategoryId, type DistrictId, type MeetingKind } from '../../shared/domain.ts';
+import type { MatchFacts } from '../../shared/matching.ts';
 import { seoulDateKey } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
 import { afterCommit, transaction } from '../db.ts';
 import { sampleWeather } from '../sample-weather.ts';
-import { BOT_MESSAGE_KINDS, isPrePivotCategory, type BotFacts, type BotMessages } from './bot-sentences.ts';
+import { getGame } from './baseball.ts';
+import {
+  BOT_MESSAGE_KINDS,
+  isPrePivotCategory,
+  preparedBriefing,
+  type BotFacts,
+  type BotMessages,
+  type BriefingFacts,
+} from './bot-sentences.ts';
 import { appendMessage, roomExists } from './chat.ts';
 import { LEGACY_VENUE_ALTERNATIVES, rankVenues, type VenueLimits } from './legacy-venues.ts';
 import { legacyConditions } from './match-requests.ts';
@@ -163,11 +176,62 @@ function isLegacyRoom(app: AppContext, roomId: string): boolean {
   return row?.kind === 'legacy';
 }
 
+/** The facts of a current meeting's briefing, read only from what was stored at confirmation. */
+export function briefingFacts(app: AppContext, roomId: string): BriefingFacts {
+  const meeting = app.db
+    .prepare(
+      `SELECT m.category, m.starts_at, m.ends_at, m.reasons, m.game_id, v.name, v.meeting_point
+       FROM meetings m JOIN venues v ON v.id = m.venue_id WHERE m.id = ?`,
+    )
+    .get(roomId) as
+    | {
+        category: CategoryId;
+        starts_at: string;
+        ends_at: string;
+        reasons: string;
+        game_id: string | null;
+        name: string;
+        meeting_point: string | null;
+      }
+    | undefined;
+  if (!meeting) throw new Error(`meeting ${roomId} does not exist or has no place`);
+  const { category } = meeting;
+  if (!isSelectableCategory(category)) throw new Error(`meeting ${roomId} (${category}) is not a current meeting`);
+  const members = app.db
+    .prepare(
+      `SELECT u.nickname, mm.travel_minutes AS travelMinutes
+       FROM meeting_members mm JOIN users u ON u.id = mm.user_id
+       WHERE mm.meeting_id = ? ORDER BY mm.request_id`,
+    )
+    .all(roomId) as { nickname: string; travelMinutes: number | null }[];
+  return {
+    category,
+    startsAt: meeting.starts_at,
+    endsAt: meeting.ends_at,
+    members: members.map((m) => ({ nickname: m.nickname, travelMinutes: m.travelMinutes })),
+    place: { name: meeting.name, meetingPoint: meeting.meeting_point },
+    match: JSON.parse(meeting.reasons) as MatchFacts,
+    game: meeting.game_id === null ? null : getGame(app, meeting.game_id),
+  };
+}
+
+/**
+ * Posts the briefing a current meeting's room opens with. The bot key makes it once per room: a
+ * retried or duplicated trigger adds nothing.
+ */
+export function postBriefing(app: AppContext, roomId: string, generation = app.generation): void {
+  if (generation !== app.generation || !roomExists(app, roomId)) return;
+  const draft = preparedBriefing(briefingFacts(app, roomId));
+  appendMessage(app, roomId, { senderId: null, botKey: 'briefing', body: draft.body, labels: draft.labels });
+}
+
 /** Queues the bot job once the transaction that opened the room commits. */
 export function scheduleBot(app: AppContext, roomId: string): void {
-  // Rooms of the new meeting kinds get their briefing from the t04 bot; until then nothing is posted there.
-  if (!isLegacyRoom(app, roomId)) return;
   const generation = app.generation;
+  if (!isLegacyRoom(app, roomId)) {
+    afterCommit(app.db, () => app.jobs.enqueue(`chat-bot:${roomId}`, () => postBriefing(app, roomId, generation)));
+    return;
+  }
   afterCommit(app.db, () =>
     app.jobs.enqueue(`chat-bot:${roomId}`, () =>
       app.jobs.background(`chat-bot:${roomId}`, () => runBot(app, roomId, generation)),

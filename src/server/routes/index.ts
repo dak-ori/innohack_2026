@@ -14,6 +14,8 @@ import { settlementRoutes } from './settlement.ts';
 import { baseballRoutes } from './baseball.ts';
 import { weatherWatchRoutes } from './weather-watch.ts';
 import { qrAttendanceRoutes } from './qr-attendance.ts';
+import { proposalRoutes } from './proposals.ts';
+import { meetingRoutes } from './meetings.ts';
 
 export const routes: readonly Route[] = [
   ...healthRoutes,
@@ -30,4 +32,6 @@ export const routes: readonly Route[] = [
   ...baseballRoutes,
   ...weatherWatchRoutes,
   ...qrAttendanceRoutes,
+  ...proposalRoutes,
+  ...meetingRoutes,
 ];

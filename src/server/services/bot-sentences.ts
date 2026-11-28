@@ -2,8 +2,32 @@
 // only computed facts and returns the three room-opening messages with their source labels. The
 // writer here is `preparedSentences`: fixed Korean sentence templates filled from the facts, labeled
 // "준비된 문장". A generative writer may sit behind the same boundary.
-import { categoryLabel, districtOf, type CategoryId, type DistrictId, type LegacyCategoryId } from '../../shared/domain.ts';
-import { formatSeoulDay, formatSeoulRange } from '../../shared/time.ts';
+//
+// A current meeting's room opens with one briefing (`preparedBriefing`, at the end of this file):
+// fixed sentences filled from the stored match facts, never generated.
+import { RAIN_RISK_HINT, type BaseballGameView } from '../../shared/baseball.ts';
+import { scoreLine } from '../../shared/consent.ts';
+import {
+  baseballZoneLabel,
+  categoryLabel,
+  districtOf,
+  skillTierLabel,
+  type CategoryId,
+  type DistrictId,
+  type LegacyCategoryId,
+  type SelectableCategoryId,
+} from '../../shared/domain.ts';
+import {
+  ASSESSMENT_CAPTION,
+  DATA_ORIGIN_LABELS,
+  MARINE_METRIC_LABELS,
+  MARINE_METRICS,
+  RAIN_RISK_LABELS,
+  SYNTHETIC_PROVIDER,
+  VERDICT_LABELS,
+} from '../../shared/marine.ts';
+import type { ConditionalMatchFacts, MatchFacts } from '../../shared/matching.ts';
+import { formatSeoulDateTime, formatSeoulDay, formatSeoulRange } from '../../shared/time.ts';
 
 /** The bot's messages when a room opens, in posting order. */
 export const BOT_MESSAGE_KINDS = ['icebreaker', 'venue', 'weather'] as const;
@@ -141,3 +165,96 @@ export const preparedSentences: BotWriter = async (facts) => ({
   venue: venueMessage(facts),
   weather: weatherMessage(facts),
 });
+
+// ---------- Current meetings: the room-opening briefing ----------
+
+/** 준비물: a short fixed list per category. */
+export const SUPPLIES: Record<SelectableCategoryId, readonly string[]> = {
+  fishing: ['구명조끼', '미끄럼 방지 신발', '낚싯대·채비', '아이스박스', '방풍 겉옷'],
+  surfing: ['웻슈트', '서프보드·리쉬(대여 여부 확인)', '수건·여벌 옷', '자외선 차단제', '마실 물'],
+  sup: ['구명조끼', '패들보드·패들·리쉬(대여 여부 확인)', '방수팩', '여벌 옷', '마실 물'],
+  scuba: ['다이빙 자격증(C-카드)', '마스크·핀·슈트(대여 여부 확인)', '로그북', '수건·여벌 옷', '멀미약'],
+  baseball: ['예매한 티켓', '응원 도구', '우비', '겉옷', '신분증'],
+};
+
+/** What the briefing of a current meeting says: stored rows only. */
+export interface BriefingFacts {
+  category: SelectableCategoryId;
+  startsAt: string;
+  endsAt: string;
+  /** The members in registration order with their stored one-way travel minutes. */
+  members: { nickname: string; travelMinutes: number | null }[];
+  /** The 포인트 or 구장 and its 집결지. */
+  place: { name: string; meetingPoint: string | null };
+  /** The facts stored with the meeting when it was confirmed. */
+  match: MatchFacts;
+  /** 일정 고정형: the game of the stored schedule. */
+  game: BaseballGameView | null;
+}
+
+interface BriefingPart {
+  lines: string[];
+  /** The source label of the facts in the lines. */
+  label: string;
+}
+
+function seaPart(f: BriefingFacts, match: ConditionalMatchFacts): BriefingPart {
+  const a = match.assessment;
+  const values = MARINE_METRICS.map((metric) => {
+    const { label, unit } = MARINE_METRIC_LABELS[metric];
+    const value = a.worst[metric];
+    return `${label} ${value === null ? '자료 없음' : `${value}${unit}`}`;
+  });
+  const fetched = a.sources
+    .map((source) => source.fetchedAt)
+    .sort()
+    .at(-1);
+  const origin = DATA_ORIGIN_LABELS[a.origin];
+  return {
+    label: a.origin === 'fixed' ? SYNTHETIC_PROVIDER : origin,
+    lines: [
+      `매칭 이유: ${scoreLine(match.score)}으로, 이 날짜와 포인트가 모두의 조건에 가장 잘 맞았어요.`,
+      `해황 브리핑: ${f.place.name}의 활동 시간 중 가장 불리한 값은 ${values.join(' · ')}입니다. ${skillTierLabel(a.tier)} 기준 판정은 ${VERDICT_LABELS[a.verdict]}${a.score === null ? '' : `, 활동 가능 점수 ${a.score}점`}이에요.`,
+      `자료: ${origin} · ${fetched ? `조회 ${formatSeoulDateTime(fetched)}` : '조회 기록 없음'} · ${ASSESSMENT_CAPTION}`,
+      `포인트: ${f.place.name} · 집결지: ${f.place.meetingPoint ?? f.place.name}`,
+    ],
+  };
+}
+
+function gamePart(f: BriefingFacts, game: BaseballGameView, zone: string): BriefingPart {
+  const source = game.syntheticLabel ?? '일정 제공처 자료';
+  const rain = game.rain
+    ? `구장 강수확률 ${game.rain.precipProbPct}%, 우천 위험 ${RAIN_RISK_LABELS[game.rain.risk]} (${game.rain.sourceLabel})`
+    : '구장 강수확률 자료 없음';
+  return {
+    label: game.syntheticLabel !== null ? SYNTHETIC_PROVIDER : source,
+    lines: [
+      `매칭 이유: 같은 경기(${game.homeTeam} vs ${game.awayTeam})와 같은 응원 구역(${zone})을 고른 분들이 인원을 채워 매칭됐어요.`,
+      `우천 브리핑: ${rain}. ${RAIN_RISK_HINT}.`,
+      `자료: ${source}`,
+      `구장: ${f.place.name} · 집결지: ${f.place.meetingPoint ?? f.place.name}`,
+    ],
+  };
+}
+
+/** The briefing a current meeting's room opens with: one message, the same facts always give the same text. */
+export function preparedBriefing(f: BriefingFacts): BotDraft {
+  let part: BriefingPart;
+  if (f.match.kind === 'conditional') part = seaPart(f, f.match);
+  else {
+    if (!f.game) throw new Error('a 일정 고정형 briefing needs its game');
+    part = gamePart(f, f.game, baseballZoneLabel(f.match.zone));
+  }
+  const travel = f.members
+    .filter((m) => m.travelMinutes !== null)
+    .map((m) => `${m.nickname} ${m.travelMinutes}분`);
+  return {
+    body: [
+      `안녕하세요, AI 매니저입니다. ${categoryLabel(f.category)} 모임 ${f.members.length}명이 확정되었어요. 일정은 ${formatSeoulRange(f.startsAt, f.endsAt)}입니다.`,
+      ...part.lines,
+      ...(travel.length > 0 ? [`이동시간(편도): ${travel.join(' · ')}`] : []),
+      `준비물: ${SUPPLIES[f.category].join(', ')}`,
+    ].join('\n'),
+    labels: [PREPARED, part.label],
+  };
+}
