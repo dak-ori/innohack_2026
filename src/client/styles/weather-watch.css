@@ -1,0 +1,32 @@
+/* WeatherWatchSection: the weather state line and the 기상 취소 banner. Uses the tokens from styles.css. */
+
+.weather-state {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.weather-state-check_needed strong,
+.weather-state-checking strong {
+  color: var(--color-mock);
+}
+
+.weather-cancelled {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #fecdca;
+  border-radius: 10px;
+  background: var(--color-danger-soft);
+  overflow-wrap: anywhere;
+}
+
+.weather-cancelled p {
+  margin: 0;
+}
+
+.weather-cancelled-title {
+  color: var(--color-danger);
+  font-size: 1.05rem;
+}
