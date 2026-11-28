@@ -4,6 +4,11 @@
 // real HTTP server, router, session cookie and SQLite services of an isolated in-memory app on a
 // free port (startTestServer); nothing is mocked and no source is changed.
 //
+// The users are the suite's own (legacy-fixtures.ts): the owner is a member of a confirmed meeting
+// from before the pivot, so it has a profile, a wallet, unread notifications and a chat room to
+// protect. A session starts the way the demo control panel starts one — a user switch from a browser
+// without a cookie; only the DEMO_MODE-off case logs in through the login route (TestClient.login).
+//
 // Cookie handling: TestClient replaces its cookie on every Set-Cookie, so it cannot replay a cookie
 // the server has replaced or cleared. This suite keeps each raw `sid=...` pair in test memory and
 // sends it with fetch. Cookie values and session ids are secrets of the mock session: they are never
@@ -11,22 +16,32 @@
 // See docs/parallel-session-lifecycle.md for how each case extends the existing tests.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApiErrorBody, MatchOptions, MatchRequestResponse, SessionResponse, TopUpResponse, UserProfile, WalletResponse } from '../src/shared/api.ts';
+import type { ApiErrorBody, ChatMessageResponse, NotificationsResponse, ProfileInput, SessionResponse, UserProfile, WalletResponse } from '../src/shared/api.ts';
 import type { AppContext } from '../src/server/context.ts';
 import { snapshotData } from '../src/server/db.ts';
 import { startTestServer, type TestServer } from './helpers.ts';
+import { formLegacyGroup, legacyUser } from './legacy-fixtures.ts';
 
 const TEST_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
-const OWNER = 'u01'; // featured persona 바다타는지수
-const OTHER = 'u02'; // featured persona 야간풋살민호
-const TARGET = 'u42'; // a generated (non-featured) seeded user: only the demo switch can log in as it
-const UNKNOWN_USER = 'u99'; // the seed has u01–u64
+const PERSONA = 'u01'; // a demo account of the login screen; only the DEMO_MODE-off case logs in as it
+const OTHER_PERSONA = 'u02';
+const UNKNOWN_USER = 'u9999'; // neither the seed nor this suite creates it
 /** The documented session cookie: HttpOnly, SameSite=Lax, 30 days, not Secure (plain-HTTP LAN demo). */
 const SESSION_COOKIE = /^(sid=[^;]+); Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000$/;
 const CLEARED_COOKIE = 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
-const PROFILE = { nickname: '세션확인지수', birthYear: 1996, gender: 'female', region: 'busan', district: 'busan-suyeong' };
-const TOPUP = { tokens: 10, method: 'card', idempotencyKey: 'session-lifecycle-topup-1' };
+const PROFILE: ProfileInput = {
+  nickname: '세션확인지수',
+  birthYear: 1996,
+  gender: 'female',
+  region: 'busan',
+  district: 'busan-suyeong',
+  departure: 'busan-suyeong',
+  interests: [{ category: 'surfing', skill: 2 }],
+  work: { workType: 'day', dayWork: null, shifts: [] },
+};
+/** A chat message that, once accepted, makes the AI manager reply in the background. */
+const MENTION = { body: '@매니저 일정 알려 주세요' };
 
 interface Harness {
   server: TestServer;
@@ -49,6 +64,27 @@ async function withServer(options: { demoMode?: boolean }, fn: (h: Harness) => P
     releaseJobs();
     await server.close();
   }
+}
+
+interface People {
+  /** Member of the room `roomId`, with two unread notifications. */
+  owner: string;
+  /** The owner's fellow member. */
+  other: string;
+  /** Users outside the owner's room. */
+  target: string;
+  extra: string;
+  roomId: string;
+}
+
+/** The suite's own users; the legacy meeting's bot job has finished, so nothing is queued afterwards. */
+async function people(h: Harness): Promise<People> {
+  const group = await formLegacyGroup(h.app, 'futsal', ['A', 'B']);
+  const [owner, other] = group.users;
+  assert.ok(owner && other, 'fixture members');
+  const created = { owner: owner.id, other: other.id, target: legacyUser(h.app, 'T').id, extra: legacyUser(h.app, 'S').id, roomId: group.meetingId };
+  assert.equal(h.app.jobs.size, 0, 'fixture: nothing queued');
+  return created;
 }
 
 interface Reply<T> {
@@ -109,6 +145,7 @@ interface SessionRow {
   /** The test's label for a known session id, or 'unlabeled' for any id the test did not issue. */
   session: string;
   userId: string;
+  /** Mock social provider of a session from before the pivot; null for every session started today. */
   provider: string | null;
   createdAt: string;
 }
@@ -150,20 +187,18 @@ interface State {
 
 const capture = (h: Harness, book: SessionBook): State => ({ data: snapshotData(h.app.db), sessions: book.rows(h.app) });
 
-/** Complete product state and every session row are unchanged and, with the queue held, no job was queued. */
+/** Complete product state and every session row are unchanged, and no job (queued or background) is pending. */
 function assertUnchanged(h: Harness, book: SessionBook, before: State, label: string): void {
   assert.deepEqual(snapshotData(h.app.db), before.data, `${label}: complete product state unchanged`);
   assert.deepEqual(book.rows(h.app), before.sessions, `${label}: every session row unchanged`);
   assert.equal(h.app.jobs.size, 0, `${label}: no job queued`);
-  assert.equal(h.app.jobs.isPending('matching'), false, `${label}: no matching run pending`);
 }
 
-async function login(h: Harness, book: SessionBook, label: string, userId: string, provider: string): Promise<string> {
-  const reply = await send<SessionResponse | ApiErrorBody>(h, 'POST', '/api/auth/mock-login', { body: { provider, userId } });
-  const session = ok(reply, `${label} login`);
-  assert.equal(session.user.id, userId, `${label} login user`);
-  assert.equal(session.provider, provider, `${label} login provider`);
-  const cookie = issuedCookie(reply, `${label} login`);
+/** Starts a session for `userId` as the demo control panel does: a user switch from a browser that has no session. */
+async function signIn(h: Harness, book: SessionBook, label: string, userId: string): Promise<string> {
+  const reply = await send<SessionResponse | ApiErrorBody>(h, 'POST', '/api/demo/switch-user', { body: { userId } });
+  assert.equal(ok(reply, `${label} sign-in`).user.id, userId, `${label} sign-in user`);
+  const cookie = issuedCookie(reply, `${label} sign-in`);
   book.add(label, cookie);
   return cookie;
 }
@@ -176,18 +211,22 @@ async function assertAuthenticated(h: Harness, cookie: string, userId: string, l
 
 const profilePath = (userId: string) => `/api/users/${userId}/profile`;
 const walletPath = (userId: string) => `/api/users/${userId}/wallet`;
-const topupPath = (userId: string) => `/api/users/${userId}/wallet/topups`;
-const requestsPath = (userId: string) => `/api/users/${userId}/match-requests`;
+const notificationsPath = (userId: string) => `/api/users/${userId}/notifications`;
+const readAllPath = (userId: string) => `${notificationsPath(userId)}/read-all`;
+const roomPath = (roomId: string) => `/api/chat/rooms/${roomId}`;
+const messagesPath = (roomId: string) => `${roomPath(roomId)}/messages`;
 
-/** Valid reads and writes on a user's own resources: profile, wallet, a top-up and (optionally) a match request. */
-function resourceCalls(userId: string, registration?: object) {
+/** Valid reads and writes on the owner's own resources: profile, wallet, notifications and the owner's chat room. */
+function resourceCalls(p: People) {
   const calls: { method: 'GET' | 'POST' | 'PUT'; path: string; body?: unknown }[] = [
-    { method: 'GET', path: profilePath(userId) },
-    { method: 'PUT', path: profilePath(userId), body: PROFILE },
-    { method: 'GET', path: walletPath(userId) },
-    { method: 'POST', path: topupPath(userId), body: TOPUP },
+    { method: 'GET', path: profilePath(p.owner) },
+    { method: 'PUT', path: profilePath(p.owner), body: PROFILE },
+    { method: 'GET', path: walletPath(p.owner) },
+    { method: 'GET', path: notificationsPath(p.owner) },
+    { method: 'POST', path: readAllPath(p.owner) },
+    { method: 'GET', path: roomPath(p.roomId) },
+    { method: 'POST', path: messagesPath(p.roomId), body: MENTION },
   ];
-  if (registration) calls.push({ method: 'POST', path: requestsPath(userId), body: registration });
   return calls;
 }
 
@@ -208,61 +247,67 @@ async function assertAllRefused(
   assertUnchanged(h, book, before, label);
 }
 
+/** The same profile and notification writes succeed for a valid owner session: the denials were authentication, not validation. */
+async function assertOwnerWrites(h: Harness, p: People, cookie: string, label: string): Promise<void> {
+  assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'PUT', profilePath(p.owner), { cookie, body: PROFILE }), `${label} profile`).user.nickname, PROFILE.nickname);
+  assert.equal(ok(await send<NotificationsResponse | ApiErrorBody>(h, 'GET', notificationsPath(p.owner), { cookie }), `${label} notifications`).unread, 2, `${label}: the refused read-all left both unread`);
+  assert.equal(ok(await send<NotificationsResponse | ApiErrorBody>(h, 'POST', readAllPath(p.owner), { cookie }), `${label} read-all`).unread, 0);
+}
+
 test('a demo user switch rotates only the switching browser session and revokes its old cookie', { timeout: TEST_TIMEOUT_MS }, () =>
   withServer({}, async (h) => {
+    const p = await people(h);
     const book = new SessionBook();
-    const browserA = await login(h, book, 'A1', OWNER, 'kakao');
-    const browserB = await login(h, book, 'B', OWNER, 'naver');
-    const registration = { ...ok(await send<MatchOptions | ApiErrorBody>(h, 'GET', '/api/match/options', { cookie: browserB }), 'options').defaults.futsal, consent: true };
+    const browserA = await signIn(h, book, 'A1', p.owner);
+    const browserB = await signIn(h, book, 'B', p.owner);
     const atLogin = book.rows(h.app);
-    assert.deepEqual(sessionsOf(atLogin), [['A1', OWNER, 'kakao'], ['B', OWNER, 'naver']]);
+    assert.deepEqual(sessionsOf(atLogin), [['A1', p.owner, null], ['B', p.owner, null]]);
     const rowB = atLogin.find((r) => r.session === 'B');
     assert.ok(rowB, 'browser B row exists');
 
-    // Browser A switches from u01 to a generated seeded user.
-    const switchReply = await send<SessionResponse | ApiErrorBody>(h, 'POST', '/api/demo/switch-user', { cookie: browserA, body: { userId: TARGET } });
+    // Browser A switches from the owner to a user that is no demo persona and no member of the owner's room.
+    const switchReply = await send<SessionResponse | ApiErrorBody>(h, 'POST', '/api/demo/switch-user', { cookie: browserA, body: { userId: p.target } });
     const switched = ok(switchReply, 'switch');
-    assert.equal(switched.user.id, TARGET);
+    assert.equal(switched.user.id, p.target);
     assert.equal(switched.user.featured, false);
-    assert.equal(switched.provider, null);
     const rotated = issuedCookie(switchReply, 'switch');
     assert.ok(rotated !== browserA, 'switch issues a different cookie');
     book.add('A2', rotated);
     const afterSwitch = book.rows(h.app);
-    assert.deepEqual(sessionsOf(afterSwitch), [['A2', TARGET, null], ['B', OWNER, 'naver']], 'old A1 row removed, one new row for A');
+    assert.deepEqual(sessionsOf(afterSwitch), [['A2', p.target, null], ['B', p.owner, null]], 'old A1 row removed, one new row for A');
     assert.deepEqual(afterSwitch.find((r) => r.session === 'B'), rowB, 'browser B row unchanged');
 
     // Replaying the replaced cookie: 401 everywhere, nothing changes, nothing is queued.
     h.holdJobs();
     const before = capture(h, book);
     refused(await send(h, 'GET', '/api/me', { cookie: browserA }), 401, 'unauthenticated', 'replayed A1 /api/me');
-    await assertAllRefused(h, book, before, browserA, resourceCalls(OWNER, registration), { status: 401, code: 'unauthenticated' }, 'replayed A1');
+    await assertAllRefused(h, book, before, browserA, resourceCalls(p), { status: 401, code: 'unauthenticated' }, 'replayed A1');
 
-    // The new cookie authenticates as the target and reads its own resources, but u01's are 403.
-    await assertAuthenticated(h, rotated, TARGET, 'A2 /api/me');
-    assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'GET', profilePath(TARGET), { cookie: rotated }), 'A2 own profile').user.id, TARGET);
-    assert.equal(typeof ok(await send<WalletResponse | ApiErrorBody>(h, 'GET', walletPath(TARGET), { cookie: rotated }), 'A2 own wallet').wallet.available, 'number');
-    await assertAllRefused(h, book, before, rotated, resourceCalls(OWNER, registration), { status: 403, code: 'forbidden' }, 'A2 on u01 resources');
+    // The new cookie authenticates as the target and reads its own resources, but the owner's are 403.
+    await assertAuthenticated(h, rotated, p.target, 'A2 /api/me');
+    assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'GET', profilePath(p.target), { cookie: rotated }), 'A2 own profile').user.id, p.target);
+    assert.equal(typeof ok(await send<WalletResponse | ApiErrorBody>(h, 'GET', walletPath(p.target), { cookie: rotated }), 'A2 own wallet').wallet.available, 'number');
+    await assertAllRefused(h, book, before, rotated, resourceCalls(p), { status: 403, code: 'forbidden' }, 'A2 on the owner resources');
 
-    // Browser B is still u01 and usable; its row was never touched.
-    await assertAuthenticated(h, browserB, OWNER, 'B /api/me');
+    // Browser B is still the owner and usable; its row was never touched.
+    await assertAuthenticated(h, browserB, p.owner, 'B /api/me');
     assertUnchanged(h, book, before, 'after all denials');
 
-    // Control: the same payloads succeed for the valid u01 session, and the held queue shows the
-    // registration's matching run — so the denials above were authentication, not validation, and
-    // the queue probe would have seen queued work.
-    assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'PUT', profilePath(OWNER), { cookie: browserB, body: PROFILE }), 'B profile').user.nickname, PROFILE.nickname);
-    assert.equal(ok(await send<TopUpResponse | ApiErrorBody>(h, 'POST', topupPath(OWNER), { cookie: browserB, body: TOPUP }), 'B top-up').result.entries.length, 1);
-    ok(await send<MatchRequestResponse | ApiErrorBody>(h, 'POST', requestsPath(OWNER), { cookie: browserB, body: registration }), 'B registration');
-    assert.equal(h.app.jobs.isPending('matching'), true, 'a valid registration queues the matching run');
+    // Control: the same payloads succeed for the valid owner session, and the accepted mention makes
+    // the AI manager reply in the background — so the denials above were authentication, not
+    // validation, and the job probe would have seen a refused mention's work.
+    await assertOwnerWrites(h, p, browserB, 'B');
+    assert.equal(ok(await send<ChatMessageResponse | ApiErrorBody>(h, 'POST', messagesPath(p.roomId), { cookie: browserB, body: MENTION }), 'B message').message.body, MENTION.body);
     h.releaseJobs();
     await h.app.jobs.idle();
+    const replies = h.app.db.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE room_id = ? AND bot_key LIKE 'mention:%'").get(p.roomId)?.n;
+    assert.equal(replies, 1, 'the accepted mention got its reply');
     assert.deepEqual(book.rows(h.app).find((r) => r.session === 'B'), rowB, 'browser B row still unchanged');
 
     // Repeated switches from the same client: always exactly one current row for A, never growing.
     const revoked = [browserA];
     let current = rotated;
-    for (const [i, userId] of [OTHER, 'u43', TARGET].entries()) {
+    for (const [i, userId] of [p.other, p.extra, p.target].entries()) {
       const label = `A${i + 3}`;
       const reply = await send<SessionResponse | ApiErrorBody>(h, 'POST', '/api/demo/switch-user', { cookie: current, body: { userId } });
       assert.equal(ok(reply, `${label} switch`).user.id, userId);
@@ -271,25 +316,26 @@ test('a demo user switch rotates only the switching browser session and revokes 
       revoked.push(current);
       current = next;
       const rows = book.rows(h.app);
-      assert.deepEqual(sessionsOf(rows), [[label, userId, null], ['B', OWNER, 'naver']], `${label}: one current row for A, session count stays 2`);
+      assert.deepEqual(sessionsOf(rows), [[label, userId, null], ['B', p.owner, null]], `${label}: one current row for A, session count stays 2`);
       assert.deepEqual(rows.find((r) => r.session === 'B'), rowB, `${label}: browser B row unchanged`);
     }
     for (const [i, cookie] of revoked.entries()) {
       refused(await send(h, 'GET', '/api/me', { cookie }), 401, 'unauthenticated', `replaced cookie #${i + 1} /api/me`);
     }
-    await assertAuthenticated(h, current, TARGET, 'current A /api/me');
-    await assertAuthenticated(h, browserB, OWNER, 'B /api/me at the end');
+    await assertAuthenticated(h, current, p.target, 'current A /api/me');
+    await assertAuthenticated(h, browserB, p.owner, 'B /api/me at the end');
   }),
 );
 
 test('logout of one same-user session revokes only that cookie; repeated logout is idempotent', { timeout: TEST_TIMEOUT_MS }, () =>
   withServer({}, async (h) => {
+    const p = await people(h);
     const book = new SessionBook();
-    const first = await login(h, book, 'C1', OWNER, 'kakao');
-    const second = await login(h, book, 'C2', OWNER, 'google');
-    const bystander = await login(h, book, 'D', OTHER, 'naver');
+    const first = await signIn(h, book, 'C1', p.owner);
+    const second = await signIn(h, book, 'C2', p.owner);
+    const bystander = await signIn(h, book, 'D', p.other);
     const atLogin = book.rows(h.app);
-    assert.deepEqual(sessionsOf(atLogin), [['C1', OWNER, 'kakao'], ['C2', OWNER, 'google'], ['D', OTHER, 'naver']]);
+    assert.deepEqual(sessionsOf(atLogin), [['C1', p.owner, null], ['C2', p.owner, null], ['D', p.other, null]]);
 
     h.holdJobs();
     const productBefore = snapshotData(h.app.db);
@@ -298,33 +344,33 @@ test('logout of one same-user session revokes only that cookie; repeated logout 
     const before = capture(h, book);
     assert.deepEqual(before.data, productBefore, 'logout changes no product state');
 
-    // The saved C1 cookie is revoked: /api/me and protected profile/wallet writes are 401 and change nothing.
+    // The saved C1 cookie is revoked: /api/me and the protected reads and writes are 401 and change nothing.
     refused(await send(h, 'GET', '/api/me', { cookie: first }), 401, 'unauthenticated', 'replayed C1 /api/me');
-    await assertAllRefused(h, book, before, first, resourceCalls(OWNER), { status: 401, code: 'unauthenticated' }, 'replayed C1');
+    await assertAllRefused(h, book, before, first, resourceCalls(p), { status: 401, code: 'unauthenticated' }, 'replayed C1');
 
     // The other session of the same user and the bystander still authenticate.
-    await assertAuthenticated(h, second, OWNER, 'C2 /api/me');
-    await assertAuthenticated(h, bystander, OTHER, 'D /api/me');
+    await assertAuthenticated(h, second, p.owner, 'C2 /api/me');
+    await assertAuthenticated(h, bystander, p.other, 'D /api/me');
 
     // Repeated logout with the stale cookie, then with no cookie: the same public answer, nothing deleted.
     assertCleared(await send(h, 'POST', '/api/auth/logout', { cookie: first }), 'stale C1 logout');
     assertUnchanged(h, book, before, 'after stale logout');
     assertCleared(await send(h, 'POST', '/api/auth/logout'), 'cookie-less logout');
     assertUnchanged(h, book, before, 'after cookie-less logout');
-    await assertAuthenticated(h, second, OWNER, 'C2 /api/me after repeated logouts');
+    await assertAuthenticated(h, second, p.owner, 'C2 /api/me after repeated logouts');
 
     // Control: the same writes succeed for the surviving same-user session.
-    assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'PUT', profilePath(OWNER), { cookie: second, body: PROFILE }), 'C2 profile').user.nickname, PROFILE.nickname);
-    assert.equal(ok(await send<TopUpResponse | ApiErrorBody>(h, 'POST', topupPath(OWNER), { cookie: second, body: TOPUP }), 'C2 top-up').result.entries.length, 1);
+    await assertOwnerWrites(h, p, second, 'C2');
     assert.deepEqual(book.rows(h.app), before.sessions, 'C2 and D rows unchanged at the end');
   }),
 );
 
 test('a failed switch keeps the current session and changes nothing', { timeout: TEST_TIMEOUT_MS }, () =>
   withServer({}, async (h) => {
+    const p = await people(h);
     const book = new SessionBook();
-    const current = await login(h, book, 'E', OWNER, 'kakao');
-    await login(h, book, 'F', OTHER, 'naver');
+    const current = await signIn(h, book, 'E', p.owner);
+    await signIn(h, book, 'F', p.other);
     assert.equal(h.app.db.prepare('SELECT id FROM users WHERE id = ?').get(UNKNOWN_USER), undefined, 'fixture: the target does not exist');
 
     h.holdJobs();
@@ -337,36 +383,41 @@ test('a failed switch keeps the current session and changes nothing', { timeout:
     );
     assert.match(unknown.error.message, /[가-힣]/);
     assertUnchanged(h, book, before, 'after unknown-target switch');
-    await assertAuthenticated(h, current, OWNER, 'E /api/me after unknown-target switch');
+    await assertAuthenticated(h, current, p.owner, 'E /api/me after unknown-target switch');
 
-    for (const userId of [42, null, [OTHER]]) {
+    for (const userId of [42, null, [p.other]]) {
       const label = `switch with userId ${JSON.stringify(userId)}`;
       const malformed = refused(await send(h, 'POST', '/api/demo/switch-user', { cookie: current, body: { userId } }), 400, 'validation', label);
       assert.ok(malformed.error.fields?.userId, `${label}: userId field error`);
       assertUnchanged(h, book, before, label);
-      await assertAuthenticated(h, current, OWNER, `E /api/me after ${label}`);
+      await assertAuthenticated(h, current, p.owner, `E /api/me after ${label}`);
     }
-    assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'GET', profilePath(OWNER), { cookie: current }), 'E own profile').user.id, OWNER);
+    assert.equal(ok(await send<{ user: UserProfile } | ApiErrorBody>(h, 'GET', profilePath(p.owner), { cookie: current }), 'E own profile').user.id, p.owner);
     assertUnchanged(h, book, before, 'at the end');
   }),
 );
 
-test('with DEMO_MODE off the switch is refused while mock login and logout work as documented', { timeout: TEST_TIMEOUT_MS }, () =>
+test('with DEMO_MODE off the switch is refused while login and logout work as documented', { timeout: TEST_TIMEOUT_MS }, () =>
   withServer({ demoMode: false }, async (h) => {
     const book = new SessionBook();
     assert.equal(ok(await send<{ demoMode: boolean } | ApiErrorBody>(h, 'GET', '/api/health'), 'health').demoMode, false);
-    const current = await login(h, book, 'G', OWNER, 'kakao');
-    await assertAuthenticated(h, current, OWNER, 'G /api/me');
+    // The login route of the day, through the shared test client; its cookie is then replayed raw.
+    const browser = h.server.client();
+    await browser.login(PERSONA);
+    const current = browser.cookieHeader;
+    assert.ok(current !== undefined && /^sid=[^;]+$/.test(current), 'G login: a session cookie was issued');
+    book.add('G', current);
+    await assertAuthenticated(h, current, PERSONA, 'G /api/me');
 
     h.holdJobs();
     const before = capture(h, book);
-    assert.deepEqual(sessionsOf(before.sessions), [['G', OWNER, 'kakao']]);
+    assert.deepEqual(before.sessions.map((r) => [r.session, r.userId]), [['G', PERSONA]]);
     for (const cookie of [current, undefined]) {
       const label = cookie ? 'switch with a session' : 'switch without a session';
-      refused(await send(h, 'POST', '/api/demo/switch-user', { cookie, body: { userId: OTHER } }), 403, 'demo_mode_off', label);
+      refused(await send(h, 'POST', '/api/demo/switch-user', { cookie, body: { userId: OTHER_PERSONA } }), 403, 'demo_mode_off', label);
       assertUnchanged(h, book, before, label);
     }
-    await assertAuthenticated(h, current, OWNER, 'G /api/me after refused switches');
+    await assertAuthenticated(h, current, PERSONA, 'G /api/me after refused switches');
 
     assertCleared(await send(h, 'POST', '/api/auth/logout', { cookie: current }), 'G logout');
     assert.deepEqual(book.rows(h.app), [], 'logout removed the session');
