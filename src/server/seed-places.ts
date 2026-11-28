@@ -1,7 +1,12 @@
-// Sample places (샘플 시설) and sample travel times (샘플 이동시간). No map, routing or transit API is
-// called: travel minutes are derived once from approximate district centers and stored by the seed.
-import { DISTRICTS, type DistrictId } from '../shared/domain.ts';
-import type { Db } from './db.ts';
+// Reference places (활동 포인트·구장) and the sample travel table (샘플 이동시간).
+//
+// This is synthetic sample data by the owner's decision: the fifteen places keep fixed ids,
+// categories, districts and 낚시 traits, while coordinates are approximate, 집결지 texts are made up
+// and travel minutes are derived from approximate district centers. Each place's `source` says
+// plainly what was and was not checked; nothing here is an official record. No map, routing or
+// transit API is called.
+import { DISTRICTS, type DistrictId, type FishingTrait, type SelectableCategoryId } from '../shared/domain.ts';
+import { transaction, type Db } from './db.ts';
 
 /** Approximate center (lat, lng) of every district — sample data for the travel table. */
 const DISTRICT_CENTERS: Record<DistrictId, readonly [number, number]> = {
@@ -61,55 +66,139 @@ export function sampleTravelMinutes(from: DistrictId, to: DistrictId): number {
   return Math.max(15, Math.round((15 + km * 1.6) / 5) * 5);
 }
 
-export interface SeedVenue {
+export interface SeedPlace {
   id: string;
   name: string;
-  category: 'futsal' | 'running' | 'surfing' | 'boardgame';
+  kind: 'point' | 'stadium';
+  category: SelectableCategoryId;
   district: DistrictId;
   lat: number;
   lng: number;
-  costKrw: number;
+  /** 낚시 장소 특성; null for other categories. */
+  trait: FishingTrait | null;
+  /** 집결지 as shown to members (made-up sample text). */
+  meetingPoint: string;
+  /** What the name and coordinates rest on. */
+  source: string;
 }
 
-/** 28 sample venues (7 per offline category). Names are descriptive, not real businesses. */
-export const SEED_VENUES: readonly SeedVenue[] = [
-  { id: 'v-futsal-haeundae', name: '해운대 실내 풋살장', category: 'futsal', district: 'busan-haeundae', lat: 35.1689, lng: 129.1571, costKrw: 8000 },
-  { id: 'v-futsal-suyeong', name: '광안 강변 풋살 구장', category: 'futsal', district: 'busan-suyeong', lat: 35.1532, lng: 129.1186, costKrw: 7000 },
-  { id: 'v-futsal-busanjin', name: '서면 옥상 풋살장', category: 'futsal', district: 'busan-busanjin', lat: 35.1578, lng: 129.0597, costKrw: 9000 },
-  { id: 'v-futsal-saha', name: '하단 체육공원 풋살장', category: 'futsal', district: 'busan-saha', lat: 35.1062, lng: 128.9667, costKrw: 5000 },
-  { id: 'v-futsal-ulsan-nam', name: '삼산 야간 풋살장', category: 'futsal', district: 'ulsan-nam', lat: 35.5401, lng: 129.3383, costKrw: 6000 },
-  { id: 'v-futsal-changwon', name: '창원 성산 풋살 구장', category: 'futsal', district: 'gyeongnam-changwon', lat: 35.2201, lng: 128.6905, costKrw: 6000 },
-  { id: 'v-futsal-gimhae', name: '김해 장유 풋살장', category: 'futsal', district: 'gyeongnam-gimhae', lat: 35.1925, lng: 128.8071, costKrw: 5000 },
+const SYNTHETIC = '합성 데이터 — 대략 좌표, 공식 출처 미확인';
+/** Name and coordinates were read on the named tourism page; the 집결지 text is still made up. */
+const checked = (page: string, url: string) => `명칭·좌표: ${page} (${url}) 확인 · 집결지는 합성 데이터`;
 
-  { id: 'v-running-suyeong', name: '광안리 해변 러닝 코스', category: 'running', district: 'busan-suyeong', lat: 35.1532, lng: 129.1187, costKrw: 0 },
-  { id: 'v-running-haeundae', name: '해운대 해변 러닝 코스', category: 'running', district: 'busan-haeundae', lat: 35.1587, lng: 129.1604, costKrw: 0 },
-  { id: 'v-running-dongnae', name: '온천천 러닝 코스', category: 'running', district: 'busan-dongnae', lat: 35.2051, lng: 129.0869, costKrw: 0 },
-  { id: 'v-running-sasang', name: '삼락 강변 러닝 코스', category: 'running', district: 'busan-sasang', lat: 35.1668, lng: 128.9768, costKrw: 0 },
-  { id: 'v-running-ulsan-jung', name: '태화강 러닝 코스', category: 'running', district: 'ulsan-jung', lat: 35.5497, lng: 129.3043, costKrw: 0 },
-  { id: 'v-running-changwon', name: '용지호수 러닝 코스', category: 'running', district: 'gyeongnam-changwon', lat: 35.2335, lng: 128.6811, costKrw: 2000 },
-  { id: 'v-running-jinju', name: '남강 산책로 러닝 코스', category: 'running', district: 'gyeongnam-jinju', lat: 35.1885, lng: 128.0811, costKrw: 0 },
+const SONGJEONG = {
+  district: 'busan-haeundae',
+  lat: 35.1786,
+  lng: 129.1997,
+  source: checked(
+    '부산관광공사 VisitBusan 「송정해수욕장」',
+    'https://visitbusan.net/kr/index.do?menuCd=DOM_000000201001001000&uc_seq=280&lang_cd=ko',
+  ),
+} as const;
+const JINHA = {
+  district: 'ulsan-ulju',
+  lat: 35.3817,
+  lng: 129.3451,
+  source: checked(
+    '울산광역시 울산관광 「진하해수욕장」',
+    'https://www.ulsan.go.kr/tour/kor/unit/attrctn/view.do?mId=001002001000000000&unqId=16',
+  ),
+} as const;
 
-  { id: 'v-surfing-songjeong', name: '송정 해변 서핑 스쿨', category: 'surfing', district: 'busan-haeundae', lat: 35.1786, lng: 129.1997, costKrw: 35000 },
-  { id: 'v-surfing-haeundae', name: '해운대 서핑 보드 대여소', category: 'surfing', district: 'busan-haeundae', lat: 35.1592, lng: 129.1636, costKrw: 40000 },
-  { id: 'v-surfing-dadaepo', name: '다대포 서핑 클럽', category: 'surfing', district: 'busan-saha', lat: 35.0467, lng: 128.9663, costKrw: 30000 },
-  { id: 'v-surfing-gijang', name: '기장 임랑 서핑 하우스', category: 'surfing', district: 'busan-gijang', lat: 35.3189, lng: 129.2647, costKrw: 30000 },
-  { id: 'v-surfing-jinha', name: '울산 진하 서핑 비치', category: 'surfing', district: 'ulsan-ulju', lat: 35.3858, lng: 129.3456, costKrw: 30000 },
-  { id: 'v-surfing-geoje', name: '거제 해변 서핑 센터', category: 'surfing', district: 'gyeongnam-geoje', lat: 34.7633, lng: 128.6922, costKrw: 35000 },
-  { id: 'v-surfing-namhae', name: '남해 해변 서핑 캠프', category: 'surfing', district: 'gyeongnam-namhae', lat: 34.7426, lng: 127.9772, costKrw: 30000 },
-
-  { id: 'v-boardgame-seomyeon', name: '서면 보드게임 카페', category: 'boardgame', district: 'busan-busanjin', lat: 35.1556, lng: 129.0592, costKrw: 7000 },
-  { id: 'v-boardgame-pnu', name: '부산대 앞 보드게임 라운지', category: 'boardgame', district: 'busan-geumjeong', lat: 35.2316, lng: 129.0849, costKrw: 6000 },
-  { id: 'v-boardgame-kyungsung', name: '경성대 보드게임 카페', category: 'boardgame', district: 'busan-nam', lat: 35.1374, lng: 129.1005, costKrw: 6000 },
-  { id: 'v-boardgame-haeundae', name: '해운대 보드게임 하우스', category: 'boardgame', district: 'busan-haeundae', lat: 35.1631, lng: 129.1635, costKrw: 8000 },
-  { id: 'v-boardgame-ulsan', name: '삼산 보드게임 카페', category: 'boardgame', district: 'ulsan-nam', lat: 35.5398, lng: 129.3376, costKrw: 6000 },
-  { id: 'v-boardgame-changwon', name: '상남 보드게임 카페', category: 'boardgame', district: 'gyeongnam-changwon', lat: 35.2215, lng: 128.6847, costKrw: 6000 },
-  { id: 'v-boardgame-jinju', name: '진주 보드게임 카페', category: 'boardgame', district: 'gyeongnam-jinju', lat: 35.1897, lng: 128.0817, costKrw: 5000 },
+/** The fifteen places of the product: twelve 활동 포인트 (조건 탐색형) and three 구장 (일정 고정형). */
+export const SEED_PLACES: readonly SeedPlace[] = [
+  { id: 'pt-surfing-songjeong', name: '송정해수욕장', kind: 'point', category: 'surfing', trait: null, ...SONGJEONG, meetingPoint: '송정해수욕장 서핑 구역 입구' },
+  {
+    id: 'pt-surfing-dadaepo', name: '다대포해수욕장', kind: 'point', category: 'surfing', trait: null,
+    district: 'busan-saha', lat: 35.0465, lng: 128.9628, meetingPoint: '다대포해수욕장 중앙 진입로 앞',
+    source: checked(
+      '부산관광공사 VisitBusan 「다대포해수욕장」',
+      'https://www.visitbusan.net/kr/index.do?menuCd=DOM_000000201001001000&uc_seq=366&lang_cd=ko',
+    ),
+  },
+  { id: 'pt-surfing-jinha', name: '진하해수욕장', kind: 'point', category: 'surfing', trait: null, ...JINHA, meetingPoint: '진하해수욕장 중앙 광장' },
+  {
+    id: 'pt-sup-gwangalli', name: '광안리해수욕장', kind: 'point', category: 'sup', trait: null,
+    district: 'busan-suyeong', lat: 35.1532, lng: 129.1187, meetingPoint: '광안리해수욕장 만남의 광장', source: SYNTHETIC,
+  },
+  { id: 'pt-sup-songjeong', name: '송정해수욕장', kind: 'point', category: 'sup', trait: null, ...SONGJEONG, meetingPoint: '송정해수욕장 죽도공원 입구' },
+  { id: 'pt-sup-jinha', name: '진하해수욕장', kind: 'point', category: 'sup', trait: null, ...JINHA, meetingPoint: '진하해수욕장 명선교 아래' },
+  {
+    id: 'pt-fishing-gijang-rock', name: '기장 죽성 갯바위', kind: 'point', category: 'fishing', trait: 'rock',
+    district: 'busan-gijang', lat: 35.2409, lng: 129.2476, meetingPoint: '죽성 두호마을 공영주차장', source: SYNTHETIC,
+  },
+  {
+    id: 'pt-fishing-gijang-boat', name: '기장 대변항 선상', kind: 'point', category: 'fishing', trait: 'boat',
+    district: 'busan-gijang', lat: 35.2247, lng: 129.229, meetingPoint: '대변항 낚시어선 승선장 앞', source: SYNTHETIC,
+  },
+  {
+    id: 'pt-fishing-geoje-rock', name: '거제 해금강 갯바위', kind: 'point', category: 'fishing', trait: 'rock',
+    district: 'gyeongnam-geoje', lat: 34.737, lng: 128.679, meetingPoint: '해금강 주차장 매표소 옆', source: SYNTHETIC,
+  },
+  {
+    id: 'pt-fishing-geoje-boat', name: '거제 지세포항 선상', kind: 'point', category: 'fishing', trait: 'boat',
+    district: 'gyeongnam-geoje', lat: 34.831, lng: 128.703, meetingPoint: '지세포항 낚시어선 승선장 앞', source: SYNTHETIC,
+  },
+  {
+    id: 'pt-scuba-busan', name: '부산 태종대 스쿠버 포인트', kind: 'point', category: 'scuba', trait: null,
+    district: 'busan-yeongdo', lat: 35.059, lng: 129.079, meetingPoint: '태종대 감지해변 입구', source: SYNTHETIC,
+  },
+  {
+    id: 'pt-scuba-geoje', name: '거제 구조라 스쿠버 포인트', kind: 'point', category: 'scuba', trait: null,
+    district: 'gyeongnam-geoje', lat: 34.809, lng: 128.69, meetingPoint: '구조라해수욕장 주차장', source: SYNTHETIC,
+  },
+  {
+    id: 'st-baseball-sajik', name: '사직야구장', kind: 'stadium', category: 'baseball', trait: null,
+    district: 'busan-dongnae', lat: 35.194, lng: 129.0616, meetingPoint: '사직야구장 중앙 매표소 앞', source: SYNTHETIC,
+  },
+  {
+    id: 'st-baseball-munsu', name: '울산 문수야구장', kind: 'stadium', category: 'baseball', trait: null,
+    district: 'ulsan-nam', lat: 35.532, lng: 129.2661, meetingPoint: '문수야구장 매표소 앞',
+    source:
+      '명칭 정정: 소유자 입력 원문은 "문수(울산 HD)"였으나 울산 HD는 축구단이므로 야구 구장 이름인 "울산 문수야구장"으로 바로잡음. ' +
+      checked(
+        '울산광역시 울산관광 「문수야구장」',
+        'https://www.ulsan.go.kr/tour/kor/unit/attrctn/view.do?mId=001002008000000000&unqId=41',
+      ),
+  },
+  {
+    id: 'st-baseball-changwon', name: '창원NC파크', kind: 'stadium', category: 'baseball', trait: null,
+    district: 'gyeongnam-changwon', lat: 35.2224, lng: 128.5818, meetingPoint: '창원NC파크 정문 앞', source: SYNTHETIC,
+  },
 ];
 
-/** Inserts the venues and the travel table for every district pair. The caller provides the transaction. */
+const PLACE_COLUMNS = 'id, name, category, district, lat, lng, kind, trait, meeting_point, source';
+const placeValues = (p: SeedPlace) =>
+  [p.id, p.name, p.category, p.district, p.lat, p.lng, p.kind, p.trait, p.meetingPoint, p.source] as const;
+
+/**
+ * Makes the fifteen places present and current: inserts the missing ones and refreshes the
+ * reference columns of the others. Nothing else is touched — not the 샘플 시설 of earlier records,
+ * not users, not balances — and a database that is already current is not written at all.
+ */
+export function syncSeedPlaces(db: Db): void {
+  const stored = new Map(
+    (db.prepare(`SELECT ${PLACE_COLUMNS} FROM venues`).all() as Record<string, unknown>[]).map((row) => [
+      row.id,
+      JSON.stringify(Object.values(row)),
+    ]),
+  );
+  const stale = SEED_PLACES.filter((place) => stored.get(place.id) !== JSON.stringify(placeValues(place)));
+  if (stale.length === 0) return;
+  transaction(db, () => {
+    const upsert = db.prepare(
+      `INSERT INTO venues (${PLACE_COLUMNS}, cost_krw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, category = excluded.category, district = excluded.district,
+         lat = excluded.lat, lng = excluded.lng, kind = excluded.kind, trait = excluded.trait,
+         meeting_point = excluded.meeting_point, source = excluded.source`,
+    );
+    for (const place of stale) upsert.run(...placeValues(place));
+  });
+}
+
+/** Inserts the places and the travel table for every district pair into an empty database. The caller provides the transaction. */
 export function insertSeedPlaces(db: Db): void {
-  const insertVenue = db.prepare('INSERT INTO venues (id, name, category, district, lat, lng, cost_krw) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (const v of SEED_VENUES) insertVenue.run(v.id, v.name, v.category, v.district, v.lat, v.lng, v.costKrw);
+  syncSeedPlaces(db);
   const insertTravel = db.prepare('INSERT INTO travel_times (from_district, to_district, minutes) VALUES (?, ?, ?)');
   for (const from of DISTRICTS) {
     for (const to of DISTRICTS) insertTravel.run(from.id, to.id, sampleTravelMinutes(from.id, to.id));

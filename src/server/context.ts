@@ -6,7 +6,7 @@ import { JobQueue } from './jobs.ts';
 import { CURRENT_POLICY, type Policy } from './policy.ts';
 import { RealtimeHub } from './realtime.ts';
 import { preparedSentences, type BotWriter } from './services/bot-sentences.ts';
-import { ensureSeeded } from './services/demo.ts';
+import { ensureReferenceData, ensureSeeded } from './services/demo.ts';
 import { initializeAttendance } from './services/attendance.ts';
 import type { createAiProvider } from './integrations/ai/provider.ts';
 import type { createWeatherBriefingSource } from './integrations/weather/briefing.ts';
@@ -55,6 +55,7 @@ export function createAppContext(options: ContextOptions): AppContext {
     generation: 0,
   };
   ensureSeeded(app);
+  ensureReferenceData(app);
   for (const row of db.prepare('SELECT id FROM chat_rooms').all() as { id: string }[]) initializeAttendance(app, row.id);
   return app;
 }

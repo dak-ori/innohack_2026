@@ -1,47 +1,76 @@
-// Mock social login (모의 로그인) and server-side sessions. No real OAuth provider is contacted.
+// Demo-account login and server-side sessions. There is no password, e-mail or social login: a
+// visitor picks one of the featured demo accounts, or — while DEMO_MODE is on — signs up a new one.
 import { randomBytes } from 'node:crypto';
-import { isLoginProvider, type LoginProvider } from '../../shared/domain.ts';
-import type { SessionResponse, UserProfile } from '../../shared/api.ts';
+import type { LegacyLoginProvider } from '../../shared/domain.ts';
+import type { PublicProfile, SessionResponse } from '../../shared/api.ts';
 import type { AppContext } from '../context.ts';
-import { forbidden, notFound, validationError } from '../http/errors.ts';
-import { findUser, getUser, listUsers } from './users.ts';
+import { requireDemoMode } from '../http/demo-mode.ts';
+import { forbidden, notFound, unauthenticated, validationError } from '../http/errors.ts';
+import { findUser, getUser, listUsers, registerUser } from './users.ts';
 
 export interface Session {
   id: string;
   userId: string;
-  /** Mock provider used to log in; null for a control-panel user switch. */
-  provider: LoginProvider | null;
+  /** Mock social provider of a session created before the pivot; null for every session since. */
+  provider: LegacyLoginProvider | null;
+  /** 운영자 mode: switched on explicitly from the demo control panel, for this session only. */
+  operator: boolean;
 }
 
-/** Featured demo personas offered by the login screen's picker. */
-export const listPersonas = (app: AppContext): UserProfile[] => listUsers(app, { featuredOnly: true });
+/** Featured demo accounts offered by the login screen's picker, as anyone may see them. */
+export const listPersonas = (app: AppContext): PublicProfile[] => listUsers(app, { featuredOnly: true });
 
-export function createSession(app: AppContext, userId: string, provider: LoginProvider | null): Session {
+/**
+ * Opens a session for `userId`, never in 운영자 mode. `provider` exists only so fixtures can build
+ * a session as the pre-pivot mock login stored it; every new session leaves it null.
+ */
+export function createSession(app: AppContext, userId: string, provider: LegacyLoginProvider | null = null): Session {
   getUser(app, userId);
-  const session: Session = { id: randomBytes(32).toString('base64url'), userId, provider };
+  const session: Session = { id: randomBytes(32).toString('base64url'), userId, provider, operator: false };
   app.db
     .prepare('INSERT INTO sessions (id, user_id, provider, created_at) VALUES (?, ?, ?, ?)')
     .run(session.id, userId, provider, app.clock.now().toISOString());
   return session;
 }
 
-/** Mock social login: the chosen provider button plus a featured persona from the picker. */
-export function mockLogin(app: AppContext, input: unknown): Session {
-  const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
-  if (!isLoginProvider(raw.provider)) throw validationError({ provider: '로그인 방식을 선택해 주세요.' });
-  if (typeof raw.userId !== 'string') throw validationError({ userId: '로그인할 데모 사용자를 선택해 주세요.' });
-  const user = findUser(app, raw.userId);
-  if (!user) throw notFound('데모 사용자를 찾을 수 없습니다.');
-  if (!user.featured) throw forbidden('로그인 화면에서는 데모 페르소나만 선택할 수 있습니다.');
-  return createSession(app, user.id, raw.provider);
+/** 데모 계정 선택: logs in as one of the featured demo accounts. Grants nothing, however often it is repeated. */
+export function demoLogin(app: AppContext, input: unknown): Session {
+  const userId = (input as { userId?: unknown } | null | undefined)?.userId;
+  if (typeof userId !== 'string') throw validationError({ userId: '로그인할 데모 계정을 선택해 주세요.' });
+  const user = findUser(app, userId);
+  if (!user) throw notFound('데모 계정을 찾을 수 없습니다.');
+  if (!user.featured) throw forbidden('로그인 화면에서는 데모 계정만 선택할 수 있습니다.');
+  return createSession(app, user.id);
+}
+
+/**
+ * 신규 가입 (DEMO_MODE only): creates the account from the profile fields, grants the sign-up
+ * tokens once and logs the new user in. The account has no credential; it is reached again
+ * through the control panel's 사용자 전환.
+ */
+export function demoSignup(app: AppContext, input: unknown): Session {
+  requireDemoMode(app);
+  return createSession(app, registerUser(app, input).id);
 }
 
 /** The session for an id, or null when absent or when its user no longer exists. */
 export function findSession(app: AppContext, sessionId: string): Session | null {
   const row = app.db
-    .prepare('SELECT s.id, s.user_id, s.provider FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?')
-    .get(sessionId) as { id: string; user_id: string; provider: LoginProvider | null } | undefined;
-  return row ? { id: row.id, userId: row.user_id, provider: row.provider } : null;
+    .prepare('SELECT s.id, s.user_id, s.provider, s.operator FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?')
+    .get(sessionId) as { id: string; user_id: string; provider: LegacyLoginProvider | null; operator: number } | undefined;
+  return row ? { id: row.id, userId: row.user_id, provider: row.provider, operator: row.operator === 1 } : null;
+}
+
+/**
+ * Switches 운영자 mode of one session on or off. Refused while DEMO_MODE is off. There is no
+ * operator credential in this demo: any logged-in presenter may switch it on from the control panel.
+ */
+export function setOperatorMode(app: AppContext, sessionId: string, enabled: unknown): Session {
+  requireDemoMode(app);
+  if (typeof enabled !== 'boolean') throw validationError({ enabled: '운영자 모드를 켤지 끌지 선택해 주세요.' });
+  if (!findSession(app, sessionId)) throw unauthenticated();
+  app.db.prepare('UPDATE sessions SET operator = ? WHERE id = ?').run(enabled ? 1 : 0, sessionId);
+  return findSession(app, sessionId) as Session;
 }
 
 /** Ends a session; its open WebSockets are closed too. */
@@ -52,5 +81,5 @@ export function deleteSession(app: AppContext, sessionId: string): void {
 
 export const sessionResponse = (app: AppContext, session: Session): SessionResponse => ({
   user: getUser(app, session.userId),
-  provider: session.provider,
+  operator: session.operator,
 });
