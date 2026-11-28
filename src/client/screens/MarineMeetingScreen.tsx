@@ -94,7 +94,7 @@ export function MarineMeetingScreen({ overview, onReload }: { overview: MeetingO
       </Card>
       {facts?.kind === 'conditional' && <AssessmentCard assessment={facts.assessment} placeName={place?.name} />}
       <WeatherWatchSection {...section} />
-      <BaseballSection {...section} />
+      <BaseballSection overview={overview} />
       <QrAttendanceSection {...section} />
       <SettlementSection {...section} />
       {terms && (

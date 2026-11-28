@@ -4,6 +4,8 @@ import { getBalances } from './ledger.ts';
 import { getAttendance } from './attendance.ts';
 import { ratingOptions } from './ratings.ts';
 import { processMeetingClock } from './meeting-clock.ts';
+import { isCurrentMeeting } from './noshow-settlement.ts';
+import { getQrAttendance } from './qr-attendance.ts';
 export function userNextAction(app: AppContext, userId: string) {
   processMeetingClock(app);
   const balance = getBalances(app, userId).available;
@@ -13,6 +15,12 @@ export function userNextAction(app: AppContext, userId: string) {
     )
     .all(userId) as { id: string; status: string }[];
   for (const row of rows) {
+    if (isCurrentMeeting(app, row.id)) {
+      if (row.status === 'settled') continue;
+      const data = getQrAttendance(app, row.id, userId);
+      return nextAction({ balance, escrow: data.escrowTokens, request: 'matched', meetingId: row.id,
+        attendance: data.own.status, windowOpen: data.phase === 'open' });
+    }
     const data = getAttendance(app, row.id, userId);
     const ratings = ratingOptions(app, row.id, userId);
     const canRate = ratings.available && ratings.members.some((m) => !m.rated);
@@ -33,7 +41,7 @@ export function userNextAction(app: AppContext, userId: string) {
     });
   }
   const waiting = app.db
-    .prepare("SELECT 1 FROM match_requests WHERE user_id=? AND status IN ('waiting','needs_charge') LIMIT 1")
+    .prepare("SELECT 1 FROM match_requests WHERE user_id=? AND status IN ('waiting','needs_charge','proposed') LIMIT 1")
     .get(userId);
   return nextAction({ balance, escrow: app.policy.tokens.escrow, request: waiting ? 'waiting' : 'none' });
 }

@@ -48,8 +48,8 @@ export function integrationStatus(app: AppContext) {
       },
       {
         name: '생성형 AI',
-        mode: ai?.configured ? '실제 연결' : '준비된 문장',
-        detail: `${ai?.model ?? '미설정'} · ${ai?.lastResult ? `${ai.lastResult.source === 'generated' ? 'AI 생성' : '준비된 문장'}${ai.lastResult.reason ? ` · ${AI_FAILURE_LABELS[ai.lastResult.reason]}` : ''} · ${ai.lastResult.latencyMs}ms` : '아직 생성하지 않음'}`,
+        mode: ai?.configured ? '키 설정됨 · 호출 성공 미확인' : '직접 조건 입력',
+        detail: `${ai?.model ?? '미설정'} · 자연어 조건 정리에만 사용. 실패 시 직접 입력하며, 매칭 이유와 채팅 브리핑은 저장된 값의 고정 문장입니다.`,
       },
     ],
     ai: ai ?? null,

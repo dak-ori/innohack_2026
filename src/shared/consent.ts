@@ -27,10 +27,9 @@ export interface DepositTerms {
 /** The deposit terms as Korean sentences, built only from the numbers the API sent. */
 export const depositTermLines = (t: DepositTerms): string[] => [
   `모임이 확정되면 1인 ${t.escrowTokens} 데모 토큰을 예치합니다.`,
-  `QR 출석(시작 ${t.attendance.beforeMinutes}분 전부터 시작 ${t.attendance.afterMinutes}분 후까지)이 확인되면 예치한 토큰을 전액 반환합니다.`,
+  `현장 코드 출석(시작 ${t.attendance.beforeMinutes}분 전부터 시작 ${t.attendance.afterMinutes}분 후까지)이 확인되면 예치한 토큰을 전액 반환합니다.`,
   `노쇼로 확정되면 예치 토큰을 몰수하고 매너 ${t.penaltyPoints}점 감점과 ${t.restrictionDays}일 매칭 제한이 적용됩니다.`,
   `몰수된 토큰의 ${Math.round(t.rewardRate * 100)}%는 참석자에게 균등 보상하고 나머지는 미배분으로 기록합니다.`,
-  `시작 ${t.freeCancellationHours}시간 전까지는 무료로 취소할 수 있습니다.`,
   '기상 취소·경기 우천취소는 전액 반환되며 노쇼·감점·매칭 제한이 없습니다.',
 ];
 

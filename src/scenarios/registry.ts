@@ -5,5 +5,6 @@ import type { Scenario } from './harness.ts';
 import { liveData } from './live-data.ts';
 import { smoke } from './smoke.ts';
 import { tokenLedger } from './token-ledger.ts';
+import { marineNoShow, marineWeather, marineBaseball } from './marine.ts';
 
-export const scenarios: readonly Scenario[] = [smoke, tokenLedger, liveData];
+export const scenarios: readonly Scenario[] = [smoke, tokenLedger, liveData, marineNoShow, marineWeather, marineBaseball];

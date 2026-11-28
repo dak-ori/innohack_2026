@@ -35,6 +35,7 @@ export function venueRow(app: AppContext, meeting: MeetingRow) {
   return {name:row.name,district:row.district,lat:row.lat,lng:row.lng,address:`${districtLabel(row.district)} 시연로 ${row.number} (가상 주소)`};
 }
 export function setDemoLocation(app:AppContext,meetingId:string,userId:string,input:unknown){
+  refuseCurrentMeeting(app, meetingId);
   if(!app.demoMode)throw forbidden('데모 모드에서만 사용할 수 있습니다.');
   attendanceRow(app,meetingId,userId);const body=input as {lat?:unknown;lng?:unknown}|undefined;
   const lat=body?.lat,lng=body?.lng;
@@ -66,9 +67,9 @@ export function verifyAttendance(app: AppContext, meeting: MeetingRow, userId: s
   });
 }
 /** The two-factor and online flows below belong to meetings from before the pivot; a current meeting uses qr-attendance.ts. */
-function refuseCurrentMeeting(app: AppContext, meetingId: string): void {
+export function refuseCurrentMeeting(app: AppContext, meetingId: string): void {
   const row = app.db.prepare('SELECT policy_version FROM meetings WHERE id = ?').get(meetingId) as { policy_version: number } | undefined;
-  if (row && row.policy_version !== 1) throw new HttpError(409, 'current_meeting', '이 모임은 현장 코드 출석만 사용합니다. 모임 화면에서 현장 코드를 입력해 주세요.');
+  if (row && row.policy_version !== 1) throw new HttpError(409, 'current_meeting', '새 정책 모임에는 이전 출석·취소·정정 도구를 사용할 수 없습니다. 모임 화면을 이용해 주세요.');
 }
 function active(app: AppContext, meetingId: string, userId: string): MeetingRow {
   const meeting = meetingRow(app,meetingId);
@@ -167,6 +168,7 @@ export function getAttendance(app: AppContext, meetingId: string, userId: string
     own:{status:own.status,locationOk:!!own.location_ok,codeOk:!!own.code_ok,mock:!!own.mock,returned:!!own.returned,joined:!!app.db.prepare('SELECT 1 FROM online_intervals WHERE meeting_id=? AND user_id=? AND left_at IS NULL').get(meetingId,userId),minutes:onlineDuration(app,meeting,userId)/60_000,requiredMinutes:(Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))/60_000*LEGACY_POLICY.attendance.onlineFraction,attempts,demoLocation:app.demoMode?(app.db.prepare('SELECT lat,lng FROM demo_locations WHERE meeting_id=? AND user_id=?').get(meetingId,userId) as {lat:number;lng:number}|undefined)??null:null}};
 }
 export function demoAttendance(app: AppContext,meetingId:string) {
+  refuseCurrentMeeting(app, meetingId);
   if(!app.demoMode) throw forbidden('데모 모드에서만 사용할 수 있습니다.');
   const meeting=meetingRow(app,meetingId);
   const code=app.db.prepare('SELECT code FROM meeting_checkin WHERE meeting_id=?').get(meetingId) as {code:string};

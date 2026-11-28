@@ -45,6 +45,7 @@ function Outcome({ card }: { card: ProposalCardView }) {
     return <Notice>한 멤버가 거절해 제안이 취소되었습니다. 토큰은 움직이지 않았고 요청은 대기열로 돌아갔습니다.</Notice>;
   }
   if (proposal.status === 'invalidated') {
+    if (card.game?.status === 'rainout') return <Notice>경기 우천취소로 제안이 해제되었습니다. 토큰은 차감되지 않았습니다. 기존 요청을 취소하고 다른 경기를 선택해 주세요.</Notice>;
     return (
       <Notice tone="error">
         <p>

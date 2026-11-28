@@ -17,6 +17,7 @@ import { requireDemoMode } from '../http/demo-mode.ts';
 import { notFound, validationError } from '../http/errors.ts';
 import { cancelMeetingForCause } from './meeting-cancel.ts';
 import { listPendingProposals, releaseProposal } from './proposals.ts';
+import { notify } from './notifications.ts';
 
 /** A game joined with its 구장. A type alias, so a query result can be asserted to it directly. */
 type GameRow = {
@@ -255,6 +256,12 @@ export function declareRainout(app: AppContext, operatorId: string, gameId: stri
     const released = listPendingProposals(app)
       .filter((proposal) => proposal.gameId === gameId)
       .filter((proposal) => releaseProposal(app, proposal.id, 'invalidated'));
+    for (const proposal of released) {
+      for (const member of proposal.members) {
+        notify(app, member.userId, { type: 'proposal_invalidated', title: '경기 우천취소로 제안 해제',
+          body: '토큰은 차감되지 않았습니다. 기존 요청을 취소하고 다른 경기를 선택해 주세요.', link: '/match' });
+      }
+    }
     return {
       declared: true,
       game: getGame(app, gameId),

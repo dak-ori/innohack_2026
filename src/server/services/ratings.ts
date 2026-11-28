@@ -2,10 +2,11 @@ import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
 import { forbidden, HttpError, validationError } from '../http/errors.ts';
 import { LEGACY_POLICY } from '../policy.ts';
-import { attendanceRow, meetingRow } from './attendance.ts';
+import { attendanceRow, meetingRow, refuseCurrentMeeting } from './attendance.ts';
 import type { RatingOptions } from '../../shared/ratings.ts';
 
 export function ratingOptions(app: AppContext, id: string, userId: string): RatingOptions {
+  refuseCurrentMeeting(app, id);
   const meeting = meetingRow(app, id),
     own = attendanceRow(app, id, userId);
   const ends = Date.parse(meeting.ends_at) + LEGACY_POLICY.ratingDays * 86_400_000;
@@ -30,6 +31,7 @@ export function submitRating(
   targetId: string,
   input: unknown,
 ): RatingOptions {
+  refuseCurrentMeeting(app, id);
   return transaction(app.db, () => {
     const meeting = meetingRow(app, id);
     if (raterId === targetId) throw forbidden('자신을 평가할 수 없습니다.');

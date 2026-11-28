@@ -16,7 +16,7 @@ type DemoData = {
   members: (MeetingAttendance & { userId: string })[];
 };
 export function DemoAttendance() {
-  const [meetings, setMeetings] = useState<{ id: string; category: CategoryId; status: string }[]>([]),
+  const [meetings, setMeetings] = useState<{ id: string; category: CategoryId; status: string; kind: string }[]>([]),
     [id, setId] = useState(''),
     [data, setData] = useState<DemoData | null>(null),
     [error, setError] = useState(''),
@@ -28,7 +28,7 @@ export function DemoAttendance() {
   const load = useCallback(async () => {
     try {
       const list = await api<{ meetings: typeof meetings }>('GET', '/api/demo/meetings');
-      setMeetings(list.meetings);
+      setMeetings(list.meetings.filter((m) => m.kind === 'legacy'));
       if (id) setData(await api<DemoData>('GET', `/api/demo/meetings/${id}/attendance`));
       setError('');
     } catch (e) {
@@ -44,7 +44,7 @@ export function DemoAttendance() {
       setData(null);
       setLocationUser('');
       api<{ meetings: typeof meetings }>('GET', '/api/demo/meetings')
-        .then((r) => setMeetings(r.meetings))
+        .then((r) => setMeetings(r.meetings.filter((m) => m.kind === 'legacy')))
         .catch((e) => setError(errorMessage(e)));
     };
     window.addEventListener(DEMO_DATA_RESET, reset);

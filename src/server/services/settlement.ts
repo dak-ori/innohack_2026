@@ -5,6 +5,7 @@ import { transaction } from '../db.ts';
 import { forbidden, HttpError, validationError } from '../http/errors.ts';
 import { LEGACY_POLICY } from '../policy.ts';
 import {
+  refuseCurrentMeeting,
   attendanceRow,
   closeAttendance,
   confirmationEnd,
@@ -41,6 +42,7 @@ function operator(app: AppContext) {
   if (!app.demoMode) throw forbidden('운영자 도구는 데모 모드에서만 사용할 수 있습니다.');
 }
 export function fileObjection(app: AppContext, id: string, userId: string, input: unknown) {
+  refuseCurrentMeeting(app, id);
   return transaction(app.db, () => {
     closeAttendance(app);
     const meeting = meetingRow(app, id),
@@ -62,6 +64,7 @@ export function fileObjection(app: AppContext, id: string, userId: string, input
   });
 }
 export function confirmObjection(app: AppContext, id: string, witnessId: string, userId: string) {
+  refuseCurrentMeeting(app, id);
   return transaction(app.db, () => {
     if (attendanceRow(app, id, witnessId).status !== 'verified' || witnessId === userId)
       throw forbidden('출석한 다른 멤버만 확인할 수 있습니다.');
@@ -80,6 +83,7 @@ export function confirmObjection(app: AppContext, id: string, witnessId: string,
   });
 }
 export function ruleObjection(app: AppContext, id: string, userId: string, input: unknown) {
+  refuseCurrentMeeting(app, id);
   operator(app);
   const note = noteText(input);
   const decision = (input as { decision?: unknown }).decision;
@@ -107,6 +111,7 @@ function track(app: AppContext, id: string, userId: string, result: LedgerResult
     app.db.prepare('INSERT INTO settlement_allocations VALUES (?,?,?)').run(id, userId, entry.id);
 }
 export function settleMeeting(app: AppContext, id: string): boolean {
+  refuseCurrentMeeting(app, id);
   return transaction(app.db, () => {
     const meeting = meetingRow(app, id);
     if (meeting.status !== 'confirmed' || app.clock.now().getTime() < Date.parse(meeting.ends_at)) return false;
@@ -218,6 +223,7 @@ export function processLegacyMeetingClock(app: AppContext): void {
   });
 }
 export function correctRuling(app: AppContext, id: string, userId: string, input: unknown) {
+  refuseCurrentMeeting(app, id);
   operator(app);
   const note = noteText(input);
   return transaction(app.db, () => {
@@ -339,6 +345,7 @@ function changeVenue(app: AppContext, meeting: MeetingRow): boolean {
   return true;
 }
 export function cancelMeeting(app: AppContext, id: string, input: unknown) {
+  refuseCurrentMeeting(app, id);
   operator(app);
   const reason = (input as { reason?: unknown } | undefined)?.reason;
   if (!cancellationReasons.some((r) => r === reason)) throw validationError({ reason: '취소 사유를 선택해 주세요.' });
@@ -352,6 +359,7 @@ export function cancelMeeting(app: AppContext, id: string, input: unknown) {
   });
 }
 export function cancelParticipation(app: AppContext, id: string, userId: string) {
+  refuseCurrentMeeting(app, id);
   return transaction(app.db, () => {
     const meeting = meetingRow(app, id),
       own = attendanceRow(app, id, userId);
@@ -382,6 +390,7 @@ export function cancelParticipation(app: AppContext, id: string, userId: string)
   });
 }
 export function makeDemoNoShow(app: AppContext, id: string, input: unknown) {
+  refuseCurrentMeeting(app, id);
   operator(app);
   const selected = (input as { userIds?: unknown } | undefined)?.userIds;
   if (!Array.isArray(selected) || selected.length === 0 || !selected.every((u) => typeof u === 'string'))
@@ -412,6 +421,7 @@ export function makeDemoNoShow(app: AppContext, id: string, input: unknown) {
   });
 }
 export function settlementView(app: AppContext, id: string, userId: string): SettlementView {
+  refuseCurrentMeeting(app, id);
   const meeting = meetingRow(app, id);
   attendanceRow(app, id, userId);
   const objections = app.db

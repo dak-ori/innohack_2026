@@ -8,7 +8,7 @@ export const attendanceRoutes = [
   userRoute('GET','/api/meetings/:id/attendance',c=>getAttendance(c.app,c.params.id??'',c.session.userId)),
   userRoute('POST','/api/meetings/:id/users/:userId/checkin',c=>{ ensureSelf(c,c.params.userId??''); return offlineCheckin(c.app,c.params.id??'',c.session.userId,c.body); }),
   userRoute('POST','/api/meetings/:id/users/:userId/presence',c=>{ ensureSelf(c,c.params.userId??''); return onlinePresence(c.app,c.params.id??'',c.session.userId,c.body); }),
-  demoRoute('GET','/api/demo/meetings',c=>({ meetings:c.app.db.prepare("SELECT id,category,status,starts_at AS startsAt FROM meetings WHERE status <> 'escrow_failed' ORDER BY created_at DESC").all() })),
+  demoRoute('GET','/api/demo/meetings',c=>({ meetings:c.app.db.prepare("SELECT id,category,status,kind,starts_at AS startsAt FROM meetings WHERE status <> 'escrow_failed' ORDER BY created_at DESC").all() })),
   demoRoute('POST','/api/demo/meetings/:id/location',c=>{
     const userId=(c.body as {userId?:unknown}|undefined)?.userId;
     if(typeof userId!=='string')throw validationError({userId:'멤버를 선택해 주세요.'});

@@ -4,6 +4,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { categoryLabel, districtLabel } from '../../shared/domain.ts';
 import type { ClockState, DemoLedgerResponse, PublicProfile, SessionResponse } from '../../shared/api.ts';
+import type { BaseballGamesResponse, RainoutResult } from '../../shared/baseball.ts';
+import type { CheckinCodeResponse } from '../../shared/qr-attendance.ts';
+import type { DataModeResponse, RecheckResponse } from '../../shared/weather-watch.ts';
+import type { CategoryId } from '../../shared/domain.ts';
 import { formatSeoulDateTime } from '../../shared/time.ts';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { InterestChips } from '../components/InterestChips.tsx';
@@ -42,6 +46,7 @@ export function DemoPanel() {
   const { state, refresh } = useSession();
   const demoMode = state.status === 'ready' && state.demoMode;
   const currentUserId = state.status === 'ready' ? state.session?.user.id : undefined;
+  const operator = state.status === 'ready' && state.session?.operator === true;
 
   const [clock, setClock] = useState<ClockState | null>(null);
   const [users, setUsers] = useState<PublicProfile[] | null>(null);
@@ -53,16 +58,25 @@ export function DemoPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [games, setGames] = useState<BaseballGamesResponse['games']>([]);
+  const [meetings, setMeetings] = useState<{ id: string; category: CategoryId; kind: string; startsAt: string }[]>([]);
+  const [gameId, setGameId] = useState('');
+  const [meetingId, setMeetingId] = useState('');
+  const [checkin, setCheckin] = useState<CheckinCodeResponse | null>(null);
 
   const load = useCallback(async () => {
-    const [clockState, list, ledgerState] = await Promise.all([
+    const [clockState, list, ledgerState, gameList, meetingList] = await Promise.all([
       api<ClockState>('GET', '/api/demo/clock'),
       api<{ users: PublicProfile[] }>('GET', '/api/demo/users'),
       api<DemoLedgerResponse>('GET', '/api/demo/ledger'),
+      api<BaseballGamesResponse>('GET', '/api/baseball/games'),
+      api<{ meetings: { id: string; category: CategoryId; kind: string; startsAt: string }[] }>('GET', '/api/demo/meetings'),
     ]);
     setClock(clockState);
     setUsers(list.users);
     setLedger(ledgerState);
+    setGames(gameList.games);
+    setMeetings(meetingList.meetings.filter((m) => m.kind !== 'legacy'));
   }, []);
 
   useEffect(() => {
@@ -76,6 +90,8 @@ export function DemoPanel() {
     }, 30_000);
     return () => clearInterval(timer);
   }, [demoMode, load]);
+
+  useEffect(() => { setCheckin(null); }, [currentUserId, operator]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -178,6 +194,48 @@ export function DemoPanel() {
     <div className="screen">
       <PageHeader title="데모 패널" description="시연 진행용 도구입니다. 실제 서비스에는 없는 화면입니다." />
       <DemoOperator users={users} onGranted={reloadLedger} />
+      <Card title="기상 연동 모임 시연" actions={<SourceLabel>합성 데이터</SourceLabel>}>
+        <div className="stack">
+          {!operator && <Notice>위에서 운영자 모드를 켜면 시연 버튼을 사용할 수 있습니다.</Notice>}
+          <div className="button-row">
+            <Button disabled={busy || !operator} onClick={() => void run(async () => {
+              const result = await api<{ created: number }>('POST', '/api/operator/matching/run');
+              await load();
+              return `매칭 완료 · 새 제안 ${result.created}개. 각 사용자로 전환해 매칭 화면에서 동의해 주세요.`;
+            })}>매칭 다시 실행</Button>
+            <Button disabled={busy || !operator} onClick={() => void run(async () => {
+              await api<DataModeResponse>('POST', '/api/operator/data-mode', { scenario: 'storm-week' });
+              const result = await api<RecheckResponse>('POST', '/api/operator/weather/recheck');
+              await load();
+              return `악천후 전환·재판정 완료 · ${result.results.filter((r) => r.outcome === 'cancelled').length}개 취소. ${result.results.map((r) => r.summary).join(' ')}`;
+            })}>악천후로 전환·재판정</Button>
+          </div>
+          <Field label="우천취소할 경기" htmlFor="rainout-game">
+            <select id="rainout-game" value={gameId} disabled={busy} onChange={(e) => setGameId(e.target.value)}>
+              <option value="">경기를 선택하세요</option>
+              {games.map((g) => <option key={g.id} value={g.id}>{g.homeTeam} vs {g.awayTeam} · {formatSeoulDateTime(g.startsAt)}{g.status === 'rainout' ? ' · 취소됨' : ''}</option>)}
+            </select>
+          </Field>
+          <Button disabled={busy || !operator || !gameId} onClick={() => void run(async () => {
+            const result = await api<RainoutResult>('POST', `/api/operator/baseball/games/${gameId}/rainout`, { source: '로컬 시연 운영자 입력 (합성 데이터)' });
+            await load();
+            return `야구 우천취소 · ${result.cancelledMeetings}개 모임 전액 반환, ${result.releasedProposals}개 제안 해제${result.declared ? '' : ' (이미 처리됨)'}.`;
+          })}>야구 우천취소</Button>
+          <Field label="출석 코드를 볼 모임" htmlFor="checkin-meeting">
+            <select id="checkin-meeting" value={meetingId} disabled={busy} onChange={(e) => { setMeetingId(e.target.value); setCheckin(null); }}>
+              <option value="">모임을 선택하세요</option>
+              {meetings.map((m) => <option key={m.id} value={m.id}>{categoryLabel(m.category)} · {formatSeoulDateTime(m.startsAt)} · {m.id}</option>)}
+            </select>
+          </Field>
+          {meetings.length === 0 && <p className="muted">전원 동의로 모임을 확정한 뒤 목록을 새로고침해 주세요.</p>}
+          <Button disabled={busy || !operator || !meetingId} onClick={() => void run(async () => {
+            setCheckin(await api<CheckinCodeResponse>('GET', `/api/operator/meetings/${meetingId}/checkin-code`));
+            return '출석 코드를 표시했습니다. 각 참여자는 출석 시간에 자기 모임 화면에서 입력해 주세요.';
+          })}>출석 코드 보기</Button>
+          {operator && checkin && <p role="status">현장 코드: <code>{checkin.code}</code></p>}
+          <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await load(); return '목록을 갱신했습니다.'; })}>목록 새로고침</Button>
+        </div>
+      </Card>
       <DemoAttendance />
       <IntegrationStatus />
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -258,7 +316,7 @@ export function DemoPanel() {
                 <dt>미배분</dt>
                 <dd>
                   {ledger.verification.totals.unallocated.toLocaleString('ko-KR')}토큰{' '}
-                  <span className="muted small">배분 정책 미정</span>
+                  <span className="muted small">보상 후 남은 토큰</span>
                 </dd>
                 <dt>지급 − 이전 환불</dt>
                 <dd>

@@ -8,6 +8,7 @@ import { TokenShortage } from '../components/TokenShortage.tsx';
 import { Button, Card, Notice, PageHeader } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
 import { RequestCard, type RequestActions } from './MatchRequests.tsx';
+import { ProposalsSection } from './match/ProposalsSection.tsx';
 import { MatchIntake } from './match/MatchIntake.tsx';
 import '../styles/match.css';
 
@@ -104,7 +105,7 @@ export function MatchScreen() {
         </Notice>
       )}
       <div className="grid match-grid">
-        {/* ProposalsSection mounted here by the lead */}
+        <ProposalsSection onChanged={loadList} />
         <section className="stack" aria-labelledby="my-requests">
           <h2 id="my-requests" className="card-title">
             내 매칭 요청 {list?.matchingPending && <span className="muted small">· 매칭 계산 중…</span>}

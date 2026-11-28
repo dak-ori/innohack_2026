@@ -54,6 +54,6 @@ export interface MeetingWeatherView {
     cancelledAt: string;
     /** Returned to every member in full. */
     escrowTokens: number;
-    evidence: WeatherCancelEvidence;
+    evidence: Omit<WeatherCancelEvidence, 'operatorId'>;
   } | null;
 }

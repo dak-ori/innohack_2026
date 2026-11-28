@@ -163,7 +163,10 @@ export function meetingWeather(app: AppContext, meetingId: string, userId: strin
       ? {
           cancelledAt: row.cancelled_at as string,
           escrowTokens: row.escrow_amount,
-          evidence: JSON.parse(row.cancel_detail as string) as WeatherCancelEvidence,
+          evidence: (() => {
+            const { checkedAt, notice, assessment } = JSON.parse(row.cancel_detail as string) as WeatherCancelEvidence;
+            return { checkedAt, notice, assessment };
+          })(),
         }
       : null,
   };
