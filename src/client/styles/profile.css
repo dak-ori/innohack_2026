@@ -1,0 +1,157 @@
+/* 프로필: 종목별 숙련도와 근무표 편집 (ProfileScreen, ProfileSkills, ProfileWork).
+   Uses the tokens from styles.css. Everything stacks in one column, so the form fits 360px without
+   horizontal scrolling; every control is at least var(--tap) tall. */
+
+/* ---------- 종목별 숙련도 ---------- */
+
+.skill-list,
+.shift-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skill-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.skill-row-on {
+  padding-bottom: 10px;
+  border-color: var(--color-primary);
+  background: #f0fdfa;
+}
+
+.skill-row .check {
+  flex-wrap: wrap;
+}
+
+.skill-level {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.legacy-interests {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+}
+
+/* ---------- 근무표 ---------- */
+
+.privacy-note {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef2f6;
+  font-size: 0.9rem;
+}
+
+.privacy-note strong {
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+/* Seven toggles do not fit one 44px-tall row at 360px: four per row there, one row from 480px. */
+.segmented.weekday-grid {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 480px) {
+  .segmented.weekday-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+.time-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.time-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cell-caption {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Date and time inputs keep an intrinsic width on some phones; let them shrink with the cell. */
+.time-cell input {
+  display: block;
+  max-width: 100%;
+}
+
+/* Two time inputs share a row at 360px: with the usual 12px side padding "오후 10:00" is cut off by
+   the picker icon, so these inputs use 8px. (The selector outranks the generic .field input rule.) */
+.field .time-cell > input:not([type='radio']):not([type='checkbox']) {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.shift-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.shift-head,
+.shift-wide {
+  grid-column: 1 / -1;
+}
+
+.shift-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.work-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.overnight-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.error-list {
+  margin: 0;
+  padding-left: 1.2em;
+}
