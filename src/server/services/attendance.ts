@@ -5,7 +5,7 @@ import { districtLabel } from '../../shared/domain.ts';
 import type { AppContext } from '../context.ts';
 import { transaction } from '../db.ts';
 import { forbidden, notFound, validationError } from '../http/errors.ts';
-import { POLICY } from '../policy.ts';
+import { LEGACY_POLICY } from '../policy.ts';
 import { release } from './ledger.ts';
 import { notify } from './notifications.ts';
 
@@ -44,9 +44,9 @@ export function setDemoLocation(app:AppContext,meetingId:string,userId:string,in
 }
 export function checkinWindow(meeting: MeetingRow): { open: number; close: number } {
   const start = Date.parse(meeting.starts_at);
-  return { open: start - POLICY.attendance.beforeMinutes * 60_000, close: start + POLICY.attendance.afterMinutes * 60_000 };
+  return { open: start - LEGACY_POLICY.attendance.beforeMinutes * 60_000, close: start + LEGACY_POLICY.attendance.afterMinutes * 60_000 };
 }
-export const confirmationEnd = (meeting: MeetingRow) => Date.parse(meeting.ends_at) + POLICY.confirmationHours * 3_600_000;
+export const confirmationEnd = (meeting: MeetingRow) => Date.parse(meeting.ends_at) + LEGACY_POLICY.confirmationHours * 3_600_000;
 export function greatCircleMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const rad = Math.PI / 180;
   const h = Math.sin((b.lat-a.lat)*rad/2)**2 + Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lng-a.lng)*rad/2)**2;
@@ -93,7 +93,7 @@ export function offlineCheckin(app: AppContext, meetingId: string, userId: strin
       const lat = saved?.lat??body?.lat, lng = saved?.lng??body?.lng;
       if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180) throw validationError({ location:'올바른 위도와 경도를 입력해 주세요.' });
       const distance = greatCircleMeters({lat,lng},venue);
-      passed = distance <= POLICY.attendance.radiusMeters;
+      passed = distance <= LEGACY_POLICY.attendance.radiusMeters;
       record(app,meetingId,userId,factor,passed?'passed':'outside_radius',String(source),{lat,lng,distance});
     } else {
       const expected = app.db.prepare('SELECT code FROM meeting_checkin WHERE meeting_id = ?').get(meetingId) as {code:string};
@@ -116,7 +116,7 @@ export function onlineDuration(app: AppContext, meeting: MeetingRow, userId: str
 }
 export function updateOnline(app: AppContext, meeting: MeetingRow, userId: string): void {
   const row = attendanceRow(app,meeting.id,userId);
-  if (row.status === 'pending' && onlineDuration(app,meeting,userId) >= (Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))*POLICY.attendance.onlineFraction) verifyAttendance(app,meeting,userId);
+  if (row.status === 'pending' && onlineDuration(app,meeting,userId) >= (Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))*LEGACY_POLICY.attendance.onlineFraction) verifyAttendance(app,meeting,userId);
 }
 export function onlinePresence(app: AppContext, meetingId: string, userId: string, input: unknown): MeetingAttendance {
   const meeting = meetingRow(app,meetingId);
@@ -157,7 +157,7 @@ export function getAttendance(app: AppContext, meetingId: string, userId: string
   const attempts=app.db.prepare('SELECT factor,result,source,lat,lng,distance,created_at AS createdAt FROM attendance_attempts WHERE meeting_id=? AND user_id=? ORDER BY id').all(meetingId,userId) as unknown as MeetingAttendance['own']['attempts'];
   const weather=app.db.prepare('SELECT briefing FROM meeting_weather WHERE meeting_id=?').get(meetingId) as {briefing:string}|undefined;
   return {weather:weather?JSON.parse(weather.briefing) as MeetingAttendance['weather']:null,id:meeting.id,category:meeting.category,status:meeting.status,startsAt:meeting.starts_at,endsAt:meeting.ends_at,now:app.clock.now().toISOString(),venue:venueRow(app,meeting),opensAt:new Date(window.open).toISOString(),closesAt:new Date(window.close).toISOString(),confirmationEndsAt:new Date(confirmationEnd(meeting)).toISOString(),members,
-    own:{status:own.status,locationOk:!!own.location_ok,codeOk:!!own.code_ok,mock:!!own.mock,returned:!!own.returned,joined:!!app.db.prepare('SELECT 1 FROM online_intervals WHERE meeting_id=? AND user_id=? AND left_at IS NULL').get(meetingId,userId),minutes:onlineDuration(app,meeting,userId)/60_000,requiredMinutes:(Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))/60_000*POLICY.attendance.onlineFraction,attempts,demoLocation:app.demoMode?(app.db.prepare('SELECT lat,lng FROM demo_locations WHERE meeting_id=? AND user_id=?').get(meetingId,userId) as {lat:number;lng:number}|undefined)??null:null}};
+    own:{status:own.status,locationOk:!!own.location_ok,codeOk:!!own.code_ok,mock:!!own.mock,returned:!!own.returned,joined:!!app.db.prepare('SELECT 1 FROM online_intervals WHERE meeting_id=? AND user_id=? AND left_at IS NULL').get(meetingId,userId),minutes:onlineDuration(app,meeting,userId)/60_000,requiredMinutes:(Date.parse(meeting.ends_at)-Date.parse(meeting.starts_at))/60_000*LEGACY_POLICY.attendance.onlineFraction,attempts,demoLocation:app.demoMode?(app.db.prepare('SELECT lat,lng FROM demo_locations WHERE meeting_id=? AND user_id=?').get(meetingId,userId) as {lat:number;lng:number}|undefined)??null:null}};
 }
 export function demoAttendance(app: AppContext,meetingId:string) {
   if(!app.demoMode) throw forbidden('데모 모드에서만 사용할 수 있습니다.');

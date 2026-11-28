@@ -16,7 +16,6 @@ import { formatSeoulDateTime } from '../../shared/time.ts';
 import type { AppContext } from '../context.ts';
 import { afterCommit, transaction } from '../db.ts';
 import { forbidden, notFound, validationError } from '../http/errors.ts';
-import { POLICY } from '../policy.ts';
 import type { RealtimeConnection } from '../realtime.ts';
 import { notify } from './notifications.ts';
 import { initializeAttendance } from './attendance.ts';
@@ -243,12 +242,12 @@ export function appendMessage(app: AppContext, roomId: string, message: NewMessa
   });
 }
 
-/** A member's message: 1 to POLICY.chat.maxMessageLength characters after trimming. */
+/** A member's message: 1 to `app.policy.chat.maxMessageLength` characters after trimming. */
 export function postMessage(app: AppContext, userId: string, roomId: string, input: unknown): ChatMessageView {
   requireMember(app, userId, roomId);
   const raw = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).body : undefined;
   const body = typeof raw === 'string' ? raw.trim() : '';
-  const max = POLICY.chat.maxMessageLength;
+  const max = app.policy.chat.maxMessageLength;
   if (body === '') throw validationError({ body: '메시지를 입력해 주세요.' });
   if ([...body].length > max) throw validationError({ body: `메시지는 ${max.toLocaleString('ko-KR')}자 이하로 입력해 주세요.` });
   return transaction(app.db, () => {
