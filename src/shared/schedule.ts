@@ -20,8 +20,9 @@ export const seoulWeekday = (dateKey: string): number => new Date(`${dateKey}T00
  */
 export function workInterval(date: string, start: string, end: string): Interval | null {
   const from = seoulInstant(date, start);
+  if (!from) return null;
   const to = seoulInstant(end > start ? date : addDays(date, 1), end);
-  return from && to ? { start: from.getTime(), end: to.getTime() } : null;
+  return to ? { start: from.getTime(), end: to.getTime() } : null;
 }
 
 function dayWorkIntervals(work: DayWork, from: number, to: number): Interval[] {

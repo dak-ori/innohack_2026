@@ -115,20 +115,20 @@ describe('app over TLS', () => {
     const ca = cert.cert;
     assert.equal((await fetchTls(port, '/api/me', { ca })).status, 401);
 
-    const formPost = await fetchTls(port, '/api/auth/mock-login', {
+    const formPost = await fetchTls(port, '/api/auth/demo-login', {
       ca,
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example' },
-      body: 'provider=kakao&userId=u01',
+      body: 'userId=u01',
     });
     assert.equal(formPost.status, 415);
     assert.equal(formPost.headers['access-control-allow-origin'], undefined);
 
-    const login = await fetchTls(port, '/api/auth/mock-login', {
+    const login = await fetchTls(port, '/api/auth/demo-login', {
       ca,
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'kakao', userId: 'u01' }),
+      body: JSON.stringify({ userId: 'u01' }),
     });
     assert.equal(login.status, 200);
     const setCookie = String(login.headers['set-cookie']);
@@ -166,7 +166,7 @@ describe('app over TLS', () => {
 test('the LAN HTTP server keeps a session cookie without Secure', async () => {
   const server = await startTestServer();
   try {
-    const res = await server.client().post('/api/auth/mock-login', { provider: 'kakao', userId: 'u01' });
+    const res = await server.client().post('/api/auth/demo-login', { userId: 'u01' });
     assert.equal(res.status, 200);
     assert.doesNotMatch(res.headers.get('set-cookie') ?? '', /Secure/);
   } finally {

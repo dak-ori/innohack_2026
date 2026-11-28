@@ -123,25 +123,6 @@ export type Gender = (typeof GENDERS)[number]['id'];
 /** Mock social providers of sessions created before the pivot. New logins pick a demo account. */
 export type LegacyLoginProvider = 'kakao' | 'naver' | 'google';
 
-// TEMPORARY (removed by the t01 cutover): vocabulary of the mock social login and mock payment.
-export const LOGIN_PROVIDERS = [
-  { id: 'kakao', label: '카카오' },
-  { id: 'naver', label: '네이버' },
-  { id: 'google', label: '구글' },
-] as const;
-export type LoginProvider = (typeof LOGIN_PROVIDERS)[number]['id'];
-export const PAYMENT_METHODS = [
-  { id: 'easy-pay', label: '간편결제' },
-  { id: 'card', label: '신용·체크카드' },
-] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number]['id'];
-export const isLoginProvider = (value: unknown): value is LoginProvider =>
-  typeof value === 'string' && LOGIN_PROVIDERS.some((p) => p.id === value);
-export const isPaymentMethod = (value: unknown): value is PaymentMethod =>
-  typeof value === 'string' && PAYMENT_METHODS.some((p) => p.id === value);
-export const providerLabel = (id: LoginProvider): string => LOGIN_PROVIDERS.find((p) => p.id === id)?.label ?? id;
-export const paymentMethodLabel = (id: PaymentMethod): string => PAYMENT_METHODS.find((p) => p.id === id)?.label ?? id;
-
 /** Profile nickname length limits (characters). */
 export const NICKNAME_MIN = 2;
 export const NICKNAME_MAX = 12;
@@ -294,10 +275,6 @@ export const WAITING_REASONS = [
   { id: 'no_weather_data', label: '유효한 해양·기상 자료가 없어 추천을 보류합니다' },
   { id: 'weather_unfit', label: '희망 기간에 시연용 적합도 기준을 충족하는 시간대가 없습니다' },
   { id: 'no_travel_data', label: '이동시간 자료가 없어 추천을 보류합니다' },
-  // TEMPORARY (removed by the t01 cutover): reasons of the pre-pivot engine.
-  { id: 'no_common_time', label: '함께 가능한 시간이 겹치지 않습니다' },
-  { id: 'hard_condition_mismatch', label: '필수 조건(연령대·성별 구성·숙련도)이 맞지 않습니다' },
-  { id: 'no_venue_in_range', label: '이동 범위와 비용 한도 안에 시설이 없습니다' },
 ] as const;
 
 export type WaitingReason = (typeof WAITING_REASONS)[number]['id'];
