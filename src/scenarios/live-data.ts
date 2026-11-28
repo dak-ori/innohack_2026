@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createWeatherBriefingSource, WEATHER_DEFAULTS } from '../server/integrations/weather/briefing.ts';
 import { createOpenMeteoClient, WeatherError } from '../server/integrations/weather/open-meteo.ts';
 import type { WeatherRequest, WeatherValues } from '../shared/weather.ts';
-import { factLedger } from './match-fixtures.ts';
-import { check, type Scenario } from './harness.ts';
+import { check, factLedger, type Scenario } from './harness.ts';
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`../../test/fixtures/weather/${name}.json`, import.meta.url), 'utf8'));
